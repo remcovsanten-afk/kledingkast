@@ -27,7 +27,7 @@ async function autoCut(src){let a=clean(await mask(src));if(a.part<.03){const b=
 
 /* ---------- maten uit de uitgeknipte vorm ---------- */
 const sizes=new WeakMap;
-async function measure(it){if(sizes.has(it.img))return sizes.get(it.img);const i=await loadImg(url(it.img)),w=120,H=Math.max(8,Math.round(w*i.naturalHeight/i.naturalWidth)),c=h('canvas',{width:w,height:H}),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(i,0,0,w,H);const d=g.getImageData(0,0,w,H).data,on=(x,y)=>d[(y*w+x)*4+3]>110;
+async function measure(it){const i=(await model(it)).img;if(sizes.has(i))return sizes.get(i);const w=120,H=Math.max(8,Math.round(w*(i.naturalHeight||i.height)/(i.naturalWidth||i.width))),c=h('canvas',{width:w,height:H}),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(i,0,0,w,H);const d=g.getImageData(0,0,w,H).data,on=(x,y)=>d[(y*w+x)*4+3]>110;
   let n=0,sx=0;for(let y=0;y<H;y++)for(let x=0;x<w;x++)if(on(x,y)){n++;sx+=x}const cx=Math.round(sx/Math.max(1,n));
   const ext=y=>{let a=-1,b=-1;for(let x=0;x<w;x++)if(on(x,y)){if(a<0)a=x;b=x}return a<0?null:[a,b+1]},run=y=>{if(!on(cx,y))return ext(y);let a=cx,b=cx;while(a>0&&on(a-1,y))a--;while(b<w-1&&on(b+1,y))b++;return[a,b+1]};
   const med=(f,p,q)=>{const l=[];for(let y=Math.floor(p*H);y<Math.min(H,Math.max(q*H,p*H+1));y++){const r=f(y);r&&l.push(r)}l.sort((a,b)=>a[1]-a[0]-b[1]+b[0]);return l[l.length>>1]};
@@ -35,9 +35,9 @@ async function measure(it){if(sizes.has(it.img))return sizes.get(it.img);const i
   let hem=1,t0=null;if(!solid&&(it.type==='Bovenstuk'||it.type==='Jas')){let y=H-1;while(y>0&&!on(cx,y))y--;hem=(y+1)/H;
     // mouwen tegen het lijf: dan is de gemeten breedte lijf plus mouwen
     if(r&&(r[1]-r[0])/w>.78&&(hem<.96||it.type==='Jas'))t0=.62}
-  const o={hem,a:H/w,t:t0||(r?Math.max(.15,(r[1]-r[0])/w):null),c:r?(r[0]+r[1])/2/w:.5};sizes.set(it.img,o);return o}
+  const o={hem,a:H/w,t:t0||(r?Math.max(.15,(r[1]-r[0])/w):null),c:r?(r[0]+r[1])/2/w:.5};sizes.set(i,o);return o}
 /* Doelmaat in centimeters van een plat neergelegd kledingstuk, met grenzen voor de lengte. */
-const FIT={Bovenstuk:[47,36,76,.6],Jas:[54,48,125,.6],Jurk:[37,75,138,.5],Onderstuk:[37,27,106,.55]},WIDE={Schoenen:27,Tas:28,Accessoire:20};
+const FIT={Bovenstuk:[44,36,72,.6],Jas:[54,48,125,.6],Jurk:[37,75,138,.5],Onderstuk:[39,27,106,.55]},WIDE={Schoenen:27,Tas:28,Accessoire:20};
 async function garment(it){const m=await measure(it),f=FIT[it.type];let w=f?f[0]/(m.t||f[3]):WIDE[it.type],hh=w*m.a;if(f){const k=Math.min(f[2],Math.max(f[1],hh))/hh;w*=k;hh*=k}if(it.type==='Accessoire'&&hh>28){w*=28/hh;hh=28}if(it.type==='Tas'&&hh>45){w*=45/hh;hh=45}return{w,h:hh,hem:hh*(m.hem||1),dx:(.5-m.c)*w}}
 async function bodyOf(ph){if(ph.body)return ph.body;try{const c=await fileCanvas(ph.img,900),b=clean(await mask(c)),[x1,y1,x2,y2]=b.box;if(b.part<.03||y2-y1<.4)return null;let s=0,n=0;for(let y=Math.floor((y1+(y2-y1)*.2)*N);y<(y1+(y2-y1)*.5)*N;y++)for(let x=0;x<N;x++)if(b.m[y*N+x]>.5){s+=x;n++}
     const body={x:n?s/n/N:(x1+x2)/2,y:y1,h:y2-y1,r:c.height/c.width};const cur=S.photos.find(p=>p.id===ph.id);if(cur){cur.body=body;await save('photos',cur)}return body}catch(e){console.warn(e);return null}}
@@ -60,7 +60,7 @@ async function cutAll(){const todo=uncut().map(i=>i.id),done=new Set;let stop=fa
   cutProgress=p=>{t.textContent=p<100?`Eenmalig ophalen: ${p}%`:'Bijna klaar om te beginnen'};
   try{for(;k<todo.length&&!stop;k++){const it=S.items.find(i=>i.id===todo[k]);if(!it||it.cutout)continue;if(k)txt();const old=it.img,c=await autoCut(await fileCanvas(old,1000));const cur=S.items.find(i=>i.id===it.id);if(!cur||cur.img!==old)continue;
       if(c){await keepOrig(it.id,old);await save('items',{...cur,img:await cutBlob(c),cutout:true});done.add(it.id)}else{fail++;await save('items',{...cur,cutTry:1})}bar.value=k+1}
-    t.textContent='Setjes worden bijgewerkt';for(const s of S.sets.filter(s=>s.layers.some(l=>done.has(l.item)))){const n={...s,layers:s.layers.map(l=>({...l,man:0}))};await arrange(n.layers,n.photo);n.thumb=await renderSet(n);await save('sets',n)}
+    t.textContent='Setjes worden bijgewerkt';for(const s of S.sets.filter(s=>s.layers.some(l=>done.has(l.item)))){const n={...s,v:SHAPE,layers:s.layers.map(l=>({...l,man:0}))};await arrange(n.layers,n.photo);n.thumb=await renderSet(n);await save('sets',n)}
     if(W.layers.length)await arrange(W.layers,W.photo)}
   finally{cutProgress=null;delete dlg.dataset.lock;shut();show()}
   toast(`${done.size} foto${done.size===1?'':"'s"} uitgeknipt`+(fail?`, ${fail} niet gelukt. Open die en kies Omcirkelen.`:''))}

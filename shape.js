@@ -1,0 +1,49 @@
+'use strict';
+/* Zet een plat gefotografeerd, uitgeknipt kledingstuk 'in model': recht, hangend en met volume.
+   Het resultaat wordt niet opgeslagen; de foto in de kast blijft zoals hij is. */
+const SHAPE=3,looks=new WeakMap;
+const lookUrl=it=>looks.get(it.img)?.url||url(it.img);
+const smooth=(a,r)=>{const o=new Float32Array(a.length);for(let k=0;k<2;k++){for(let i=0;i<a.length;i++){let s=0,n=0;for(let j=Math.max(0,i-r);j<=Math.min(a.length-1,i+r);j++){s+=a[j];n++}o[i]=s/n}a=o.slice()}return a};
+const lerp=(a,b,t)=>a+(b-a)*Math.min(1,Math.max(0,t));
+function pixels(c){return c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height)}
+/* Hoek van de tailleband: rechte lijn door de bovenrand. */
+function tilt(c){const{width:w,height:H}=c,d=pixels(c).data,P=[];const top=x=>{for(let y=0;y<H*.5;y++)if(d[(y*w+x)*4+3]>128)return y;return -1};let l=-1,r=-1;const yb=Math.round(Math.min(H*.3,w*.16));for(let x=0;x<w;x++)if(d[(yb*w+x)*4+3]>128){if(l<0)l=x;r=x}if(r-l<20)return 0;
+  for(let x=Math.round(l+(r-l)*.14);x<l+(r-l)*.86;x+=2){const y=top(x);if(y>=0)P.push([x,y])}if(P.length<8)return 0;const S=[];for(let i=0;i<P.length;i+=2)for(let j=i+(P.length>>1);j<P.length;j+=2)S.push((P[j][1]-P[i][1])/(P[j][0]-P[i][0]));S.sort((a,b)=>a-b);return Math.max(-.3,Math.min(.3,Math.atan(S[S.length>>1]||0)))}
+function rotate(c,a){if(Math.abs(a)<.012)return c;const s=Math.abs(Math.sin(a)),k=Math.cos(a),o=h('canvas',{width:Math.ceil(c.width*k+c.height*s),height:Math.ceil(c.height*k+c.width*s)}),g=o.getContext('2d');g.translate(o.width/2,o.height/2);g.rotate(-a);g.drawImage(c,-c.width/2,-c.height/2);return trim(o)||c}
+/* Per rij: buitenranden en, bij een broek, de opening tussen de pijpen. */
+function profile(im,type){const{width:w,height:H,data:d}=im,l=new Float32Array(H),r=new Float32Array(H),gl=new Float32Array(H),gr=new Float32Array(H),gap=new Uint8Array(H);let pl=0,pr=w;
+  for(let y=0;y<H;y++){let a=-1,b=-1;for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>110){if(a<0)a=x;b=x+1}if(a<0){a=pl;b=pr}l[y]=pl=a;r[y]=pr=b;
+    if(type==='Onderstuk'&&y>H*.25){let s=-1,bs=0,be=0;for(let x=a;x<=b&&x<w;x++){if(d[(y*w+x)*4+3]<110){if(s<0)s=x}else if(s>=0){if(x-s>be-bs){bs=s;be=x}s=-1}}const m=(bs+be)/2;if(be-bs>w*.012&&m>a+(b-a)*.25&&m<a+(b-a)*.75){gap[y]=1;gl[y]=bs;gr[y]=be}}}
+  let yc=-1;if(type==='Onderstuk'){let e=Math.floor(H*.93),n=0;for(let y=e;y>H*.25;y--){if(gap[y]){yc=y;n=0}else if(++n>H*.03)break}if(yc>=0&&e-yc<H*.06)yc=-1;if(yc>=0){for(let y=yc;y<H;y++)if(!gap[y]||y>H*.95){const q=y>yc?y-1:yc;gl[y]=gl[q];gr[y]=gr[q]}}}
+  return{l,r,gl,gr,yc}}
+function warp(src,type){const im=pixels(src),{width:w,height:H,data:d}=im,p=profile(im,type),R=Math.max(2,Math.round(H*.012)),L=smooth(p.l,R),Q=smooth(p.r,R),T=new Float32Array(H),C=new Float32Array(H),G=new Float32Array(H),GL=new Float32Array(H),GR=new Float32Array(H);
+  let lean=0;if(type==='Onderstuk'){const wy=Math.min(H-1,Math.round(Math.min(H*.2,w*.09))),wh=(Q[wy]-L[wy])/2,wc=(Q[wy]+L[wy])/2;for(let y=0;y<wy;y++){L[y]=L[wy];Q[y]=Q[wy]}
+    // onderrand: niet uitrekken waar de zoom rond of schuin afloopt
+    if(p.yc<0){let b=wy;for(let y=H*.5|0;y<H;y++)if(Q[y]-L[y]>Q[b]-L[b])b=y;for(let y=b;y<H;y++){L[y]=L[b];Q[y]=Q[b]}}else{const a=Math.max(p.yc+1,H*.72|0),b=Math.max(a+2,H*.86|0);for(const q of[L,Q,p.gl,p.gr]){const s=(q[b]-q[a])/(b-a);for(let y=b;y<H;y++)q[y]=q[b]+s*(y-b)}}
+    if(p.yc>0){const y0=p.yc,n=H-y0,cl=smooth(p.gl.slice(y0),R),cr=smooth(p.gr.slice(y0),R),a=Math.floor(n*.15),b=Math.floor(n*.85),sl=(((L[y0+b]+cl[b])-(L[y0+a]+cl[a]))/2)/(b-a||1),sr=(((Q[y0+b]+cr[b])-(Q[y0+a]+cr[a]))/2)/(b-a||1),cos=(1/Math.hypot(1,sl)+1/Math.hypot(1,sr))/2,c0=(cl[0]+cr[0])/2;lean=Math.max(0,(Math.abs(sl)+Math.abs(sr))/2);
+      for(let y=0;y<H;y++){if(y<y0){const t=y/y0;C[y]=lerp(wc,c0,t*t);GL[y]=GR[y]=C[y];T[y]=(Q[y]-L[y])/2*lerp(1,cos*.97,t)}else{const i=y-y0;GL[y]=cl[i];GR[y]=cr[i];G[y]=w*.028*Math.min(1,i/(H*.25));T[y]=((cl[i]-L[y])+(Q[y]-cr[i]))/2*cos*.97+G[y]}}}
+    else for(let y=0;y<H;y++){const hw=(Q[y]-L[y])/2;C[y]=GL[y]=GR[y]=lerp(wc,(Q[y]+L[y])/2,y/(H*.12));T[y]=hw>wh?wh+(hw-wh)*.74:hw}
+    const S=smooth(T,R);T.set(S)}
+  else{let sx=0,n=0;for(let y=H*.45|0;y<H*.9;y++){sx+=(L[y]+Q[y])/2;n++}const c=sx/n,sl=type==='Bovenstuk'&&(Q[H*.75|0]-L[H*.75|0])<Math.max(...Q)-Math.min(...L)-w*.08||type==='Bovenstuk'&&H>w*.95&&Q[H*.3|0]-L[H*.3|0]>w*.8;
+    for(let y=0;y<H;y++){C[y]=GL[y]=GR[y]=c;T[y]=Math.max(c,w-c);G[y]=0;const v=y/H;if(sl&&type==='Bovenstuk')T[y]*=1-.075*Math.exp(-Math.pow((v-.74)/.17,2))}
+    for(let y=0;y<H;y++)L[y]=c-Math.max(c,w-c),Q[y]=c+Math.max(c,w-c)}
+  const mx=Math.ceil(Math.max(...T)*1.03),W2=mx*2,k=Math.round((type==='Onderstuk'?T[Math.min(H-1,Math.round(H*.1))]:w*.42)*.085),o=h('canvas',{width:W2,height:H+k}),og=o.getContext('2d',{willReadFrequently:true}),oi=og.createImageData(W2,H+k),D=oi.data,kw=type==='Onderstuk'?0:w*.42;
+  for(let y=0;y<H+k;y++)for(let x=0;x<W2;x++){const X=x+.5-mx,ax=Math.abs(X);let yr=Math.min(H-1,Math.max(0,y-(k>>1)));const dn=lean&&yr>p.yc?lean*Math.min(ax,T[yr])*Math.min(1,(yr-p.yc)/((H-p.yc)*.8)):0;const u=Math.min(1,ax/(kw||T[yr]||1)),sy=y-dn-k*(1-u*u)*(type==='Onderstuk'?Math.max(p.yc>0?0:.12,1-yr/(p.yc>0?Math.min(p.yc,H*.6):H*.8)):1);if(sy<0||sy>H-1)continue;const Y=sy|0;const g=G[Y];if(ax<g*.98)continue;
+    const t=(ax-g)/Math.max(1,T[Y]-g);if(t>1.06)continue;const sx=X<0?GL[Y]-t*(GL[Y]-L[Y]):GR[Y]+t*(Q[Y]-GR[Y]);if(sx<0||sx>w-1)continue;const x0=sx|0,x1=Math.min(w-1,x0+1),y1=Math.min(H-1,Y+1),fx=sx-x0,fy=sy-Y,a=(Y*w+x0)*4,b=(Y*w+x1)*4,c=(y1*w+x0)*4,e=(y1*w+x1)*4,A=(1-fx)*(1-fy)*d[a+3],B=fx*(1-fy)*d[b+3],E=(1-fx)*fy*d[c+3],F=fx*fy*d[e+3],s=A+B+E+F;if(s<2)continue;const i=(y*W2+x)*4;for(let q=0;q<3;q++)D[i+q]=(A*d[a+q]+B*d[b+q]+E*d[c+q]+F*d[e+q])/s;D[i+3]=s}
+  og.putImageData(oi,0,0);return trim(o)||src}
+/* Volume: de vorm wordt als een kussentje opgeblazen en van linksboven belicht. */
+function light(c){const w=c.width,H=c.height,gw=Math.min(130,w),k=gw/w,gh=Math.max(8,Math.round(H*k)),pw=gw+2,ph=gh+2,s=h('canvas',{width:gw,height:gh});s.getContext('2d').drawImage(c,0,0,gw,gh);const a=pixels(s).data,M=new Uint8Array(pw*ph),U=new Float32Array(pw*ph);
+  for(let y=0;y<gh;y++)for(let x=0;x<gw;x++)M[(y+1)*pw+x+1]=a[(y*gw+x)*4+3]>110?1:0;
+  for(let n=0;n<130;n++)for(let q=0;q<2;q++)for(let y=1;y<=gh;y++)for(let x=1+((y+q)&1);x<=gw;x+=2){const i=y*pw+x;if(M[i])U[i]+=1.9*((U[i-1]+U[i+1]+U[i-pw]+U[i+pw]+1)/4-U[i])}
+  const Z=new Float32Array(pw*ph);for(let i=0;i<Z.length;i++)Z[i]=Math.sqrt(Math.max(0,U[i]))*1.15;
+  const t=h('canvas',{width:gw,height:gh}),tg=t.getContext('2d'),ti=tg.createImageData(gw,gh),l=[-.36,-.34,.87];
+  for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){const i=(y+1)*pw+x+1;let hx=0,hy=0;if(M[i]){hx=(Z[i+1]-Z[i-1])/2;hy=(Z[i+pw]-Z[i-pw])/2*.55}const n=Math.hypot(hx,hy,1),v=(-hx*l[0]-hy*l[1]+l[2])/n/l[2],f=M[i]?Math.min(1.1,Math.max(.5,.42+.6*v)):.62;const j=(y*gw+x)*4;ti.data[j]=ti.data[j+1]=ti.data[j+2]=f*200;ti.data[j+3]=255}
+  tg.putImageData(ti,0,0);const f=h('canvas',{width:w,height:H}),fg=f.getContext('2d',{willReadFrequently:true});fg.imageSmoothingQuality='high';fg.drawImage(t,0,0,w,H);const F=fg.getImageData(0,0,w,H).data,g=c.getContext('2d',{willReadFrequently:true}),im=g.getImageData(0,0,w,H),d=im.data;
+  // lichte stoffen zijn vaak te donker gefotografeerd
+  const hist=new Uint32Array(256);let n=0;for(let i=0;i<d.length;i+=16)if(d[i+3]>200){hist[(d[i]*.3+d[i+1]*.59+d[i+2]*.11)|0]++;n++}const pc=p=>{let s=0;for(let i=0;i<256;i++){s+=hist[i];if(s>=n*p)return i}return 255};const gain=pc(.5)>120?Math.min(1.24,Math.max(1,238/pc(.96))):1;
+  for(let i=0;i<d.length;i+=4){if(!d[i+3])continue;const m=F[i]/200*gain;d[i]=Math.min(255,d[i]*m);d[i+1]=Math.min(255,d[i+1]*m);d[i+2]=Math.min(255,d[i+2]*m)}g.putImageData(im,0,0);return c}
+async function model(it){const c0=looks.get(it.img);if(c0&&c0.type===it.type)return c0;let o={type:it.type,url:url(it.img),img:await loadImg(url(it.img))};
+  if(it.cutout)try{let c=trim(await fileCanvas(it.img,800));if(c){if(it.type==='Onderstuk')c=rotate(c,tilt(c));if(FIT[it.type])c=warp(c,it.type);light(c);const b=await cutBlob(c);o={type:it.type,url:URL.createObjectURL(b),img:c}}}catch(e){console.warn(e)}
+  looks.set(it.img,o);return o}
+/* Bestaande setjes één keer in de nieuwe stijl zetten. */
+let upgrading=false;async function upgradeSets(){if(upgrading||dlg.open)return;upgrading=true;try{for(const id of S.sets.filter(s=>s.v!==SHAPE).map(s=>s.id)){const s=S.sets.find(x=>x.id===id);if(!s||dlg.open||W.id===id||!s.layers.every(l=>S.items.some(i=>i.id===l.item&&i.cutout)))continue;const L0=s.layers,n={...s,v:SHAPE,layers:s.layers.map(l=>({...l}))};await arrange(n.layers,n.photo);n.thumb=await renderSet(n);if(S.sets.find(x=>x.id===id)===s&&s.layers===L0&&W.id!==id){await save('sets',n);if(tab==='setjes'&&!dlg.open)show()}await new Promise(r=>setTimeout(r,60))}}catch(e){console.warn(e)}finally{upgrading=false}}
