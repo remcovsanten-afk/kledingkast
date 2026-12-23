@@ -35,21 +35,23 @@ async function measure(it){const i=(await model(it)).img;if(sizes.has(i))return 
   let hem=1,t0=null;if(!solid&&(it.type==='Bovenstuk'||it.type==='Jas')){let y=H-1;while(y>0&&!on(cx,y))y--;hem=(y+1)/H;
     // mouwen tegen het lijf: dan is de gemeten breedte lijf plus mouwen
     if(r&&(r[1]-r[0])/w>.78&&(hem<.96||it.type==='Jas'))t0=.62}
-  const o={hem,a:H/w,t:t0||(r?Math.max(.15,(r[1]-r[0])/w):null),c:r?(r[0]+r[1])/2/w:.5};sizes.set(i,o);return o}
+  const o={hem,long:!!t0||hem<.96,a:H/w,t:t0||(r?Math.max(.15,(r[1]-r[0])/w):null),c:r?(r[0]+r[1])/2/w:.5};sizes.set(i,o);return o}
 /* Doelmaat in centimeters van een plat neergelegd kledingstuk, met grenzen voor de lengte. */
-const FIT={Bovenstuk:[44,36,72,.6],Jas:[54,48,125,.6],Jurk:[37,75,138,.5],Onderstuk:[39,27,106,.55]},WIDE={Schoenen:27,Tas:28,Accessoire:20};
-async function garment(it){const m=await measure(it),f=FIT[it.type];let w=f?f[0]/(m.t||f[3]):WIDE[it.type],hh=w*m.a;if(f){const k=Math.min(f[2],Math.max(f[1],hh))/hh;w*=k;hh*=k}if(it.type==='Accessoire'&&hh>28){w*=28/hh;hh=28}if(it.type==='Tas'&&hh>45){w*=45/hh;hh=45}return{w,h:hh,hem:hh*(m.hem||1),dx:(.5-m.c)*w}}
+const WAIST=41,FIT={Bovenstuk:[42,36,66,.6],Jas:[54,48,125,.6],Jurk:[37,75,138,.5],Onderstuk:[35,27,104,.55]},WIDE={Schoenen:27,Tas:28,Accessoire:20};
+async function garment(it){const m=await measure(it),f=FIT[it.type];let w=f?f[0]/(m.t||f[3]):WIDE[it.type],hh=w*m.a;if(f){const k=Math.min(f[2],Math.max(f[1],hh))/hh;w*=k;hh*=k}if(it.type==='Accessoire'&&hh>28){w*=28/hh;hh=28}if(it.type==='Tas'&&hh>45){w*=45/hh;hh=45}return{w,h:hh,long:m.long,waist:w*(m.t||.55),hem:hh*(m.hem||1),dx:(.5-m.c)*w}}
 async function bodyOf(ph){if(ph.body)return ph.body;try{const c=await fileCanvas(ph.img,900),b=clean(await mask(c)),[x1,y1,x2,y2]=b.box;if(b.part<.03||y2-y1<.4)return null;let s=0,n=0;for(let y=Math.floor((y1+(y2-y1)*.2)*N);y<(y1+(y2-y1)*.5)*N;y++)for(let x=0;x<N;x++)if(b.m[y*N+x]>.5){s+=x;n++}
     const body={x:n?s/n/N:(x1+x2)/2,y:y1,h:y2-y1,r:c.height/c.width};const cur=S.photos.find(p=>p.id===ph.id);if(cur){cur.body=body;await save('photos',cur)}return body}catch(e){console.warn(e);return null}}
 /* Legt alles wat niet met de hand is verschoven op zijn plek. Maten in cm, 0 = schouders. */
 async function arrange(layers,photoId){const L=[];for(const l of layers){const it=S.items.find(i=>i.id===l.item);if(it)L.push({l,it,...await garment(it)})}
   const get=t=>L.find(o=>o.it.type===t),top=get('Bovenstuk')||get('Jurk'),ph=S.photos.find(p=>p.id===photoId);let u,ox=.5,oy,feet=null;
   if(ph){const b=await bodyOf(ph)||{x:.5,y:.06,h:.88,r:4/3},k=Math.max(1,(4/3)/b.r),ih=b.r*k,H=b.h*ih;u=H/168;ox=.5+(b.x-.5)*k;const y0=(4/3-ih)/2+b.y*ih;oy=y0+H*.155;feet=(y0+H-oy)/u}
-  let hem=0,acc=0;for(const o of L){const t=o.it.type;if(t==='Bovenstuk'||t==='Jurk')o.y=0;else if(t==='Jas'){o.y=-3;if(!ph&&top)o.x=-(top.w+o.w)/2+24}else if(t==='Onderstuk')o.y=top&&top.it.type==='Bovenstuk'?(ph?Math.min(41,top.hem-5):top.hem-7):ph?39:0;else continue;hem=Math.max(hem,o.y+o.h)}
+  // Instoppen: het bovenstuk loopt taps toe naar de taille en verdwijnt achter de band. Lange mouwen kunnen dat niet.
+  const low=get('Onderstuk');for(const o of L){delete o.l.tk;if(o===top&&o.it.type==='Bovenstuk'&&low&&o.it.cutout&&low.it.cutout&&!o.long&&!o.l.out&&o.h>WAIST+3&&!o.l.man&&!low.l.man){const cut=Math.min(o.h,WAIST+6);o.l.tk=[WAIST/o.h,cut/o.h,low.waist/o.w].map(x=>+x.toFixed(4));o.h=o.hem=cut}}
+  let hem=0,acc=0;for(const o of L){const t=o.it.type;if(t==='Bovenstuk'||t==='Jurk')o.y=0;else if(t==='Jas'){o.y=-3;if(!ph&&top)o.x=-(top.w+o.w)/2+24}else if(t==='Onderstuk')o.y=top&&top.it.type==='Bovenstuk'?top.tk?WAIST:top.hem<WAIST+3?top.hem-3:Math.max(WAIST,top.hem-o.h*.35):ph?WAIST-2:0;else continue;hem=Math.max(hem,o.y+o.h)}
   for(const o of L){const t=o.it.type;if(t==='Schoenen'){o.y=feet?feet-o.h+2:hem+2}else if(t==='Tas'){o.y=42;o.x=ph?33:Math.max(38,...L.filter(p=>p.it.type==='Onderstuk'||p.it.type==='Jurk').map(p=>p.w/2+8))}else if(t==='Accessoire'){o.y=acc?4:-o.h-2;o.x=acc?(acc%2?-44:44):0;acc++}}
   if(!ph&&L.length){const y1=Math.min(...L.map(o=>o.y)),y2=Math.max(...L.map(o=>o.y+o.h)),x1=Math.min(...L.map(o=>(o.x||0)+o.dx-o.w/2)),x2=Math.max(...L.map(o=>(o.x||0)+o.dx+o.w/2));u=Math.min(.0105,4/3*.92/(y2-y1),.94/(x2-x1));ox=.5-(x1+x2)/2*u;oy=(4/3-(y2-y1)*u)/2-y1*u}
   // op haar foto: een kort rokje of short dat onder het bovenstuk verdwijnt, komt eroverheen (ingestopt)
-  const bot=get('Onderstuk');if(bot&&top&&top.it.type==='Bovenstuk'){const i=layers.indexOf(bot.l),j=layers.indexOf(top.l),tuck=ph&&bot.y+bot.h*.45<top.hem;if(!bot.l.man&&!top.l.man&&(i>j)!==!!tuck){layers[i]=top.l;layers[j]=bot.l}}
+  const bot=get('Onderstuk');if(bot&&top&&top.it.type==='Bovenstuk'){const i=layers.indexOf(bot.l),j=layers.indexOf(top.l),tuck=top.l.tk;if(!bot.l.man&&!top.l.man&&(i>j)!==!!tuck){layers[i]=top.l;layers[j]=bot.l}}
   for(const o of L)if(!o.l.man)Object.assign(o.l,{x:ox+((o.x||0)+o.dx)*u,y:(oy+(o.y+o.h/2)*u)/(4/3),w:o.w*u,r:0})}
 
 /* ---------- foto's die al in de kast hangen ---------- */

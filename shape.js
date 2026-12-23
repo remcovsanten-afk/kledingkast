@@ -1,7 +1,7 @@
 'use strict';
 /* Zet een plat gefotografeerd, uitgeknipt kledingstuk 'in model': recht, hangend en met volume.
    Het resultaat wordt niet opgeslagen; de foto in de kast blijft zoals hij is. */
-const SHAPE=3,looks=new WeakMap;
+const SHAPE=4,looks=new WeakMap;
 const lookUrl=it=>looks.get(it.img)?.url||url(it.img);
 const smooth=(a,r)=>{const o=new Float32Array(a.length);for(let k=0;k<2;k++){for(let i=0;i<a.length;i++){let s=0,n=0;for(let j=Math.max(0,i-r);j<=Math.min(a.length-1,i+r);j++){s+=a[j];n++}o[i]=s/n}a=o.slice()}return a};
 const lerp=(a,b,t)=>a+(b-a)*Math.min(1,Math.max(0,t));
@@ -50,5 +50,14 @@ async function makeModel(it){const sig=[SHAPE,it.type,it.img.size,it.img.type,it
   let o={type:it.type,url:url(it.img),img:await loadImg(url(it.img))};
   if(it.cutout)try{let c=trim(await fileCanvas(it.img,800));if(c){if(it.type==='Onderstuk')c=rotate(c,tilt(c));if(FIT[it.type])c=warp(c,it.type);light(c);const b=await cutBlob(c);o={type:it.type,url:URL.createObjectURL(b),img:c};lookDb(s=>s.put({id:it.id,sig,img:b})).catch(()=>{})}}catch(e){console.warn(e)}
   looks.set(it.img,o);return o}
+/* Beeld van een laag: gewoon, of ingestopt als l.tk = [taille, onderkant, breedte van de band], als deel van hoogte en breedte. */
+const tucks=new WeakMap;
+function layerLook(l,it){const m=looks.get(it.img);if(!m||!l.tk)return{url:lookUrl(it),img:m?.img};const key=l.tk.join();let t=tucks.get(m.img);if(!t||t.key!==key){const img=tuckIn(m.img,l.tk);t={key,img,url:img.toDataURL()};tucks.set(m.img,t)}return t}
+function tuckIn(src,[ws,cut,band]){const w=src.naturalWidth||src.width,H=src.naturalHeight||src.height,c0=h('canvas',{width:w,height:H});c0.getContext('2d').drawImage(src,0,0,w,H);const d=pixels(c0).data,y1=Math.round(ws*H),h2=Math.round(cut*H),y0=Math.round(y1*.5),L=new Float32Array(H),R=new Float32Array(H);
+  let a=0,b=w;for(let y=0;y<H;y++){let s=-1,e=-1;for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>110){if(s<0)s=x;e=x+1}if(s>=0){a=s;b=e}L[y]=a;R[y]=b}
+  const l=smooth(L,Math.round(H*.02)),r=smooth(R,Math.round(H*.02)),c=h('canvas',{width:w,height:h2}),g=c.getContext('2d',{willReadFrequently:true}),mid=w/2;let n=0,s=0;for(let y=y0;y<y1;y++){s+=(l[y]+r[y])/2;n++}const cx=n?s/n:mid;
+  for(let y=0;y<h2;y++){const t=Math.min(1,Math.max(0,(y-y0)/(y1-y0))),q=t*t*(3-2*t),rw=r[y]-l[y],goal=Math.min(rw,band*w*(y>y1?.8:lerp(1.02,.93,(y-y1*.88)/(y1*.12)))),k=1+(goal/rw-1)*q,m=lerp(0,(l[y]+r[y])/2-cx,q);g.drawImage(c0,0,y,w,1,cx-(cx+m)*k,y,w*k,1)}
+  // de stof valt iets donkerder waar hij in de band verdwijnt
+  g.globalCompositeOperation='source-atop';const f=g.createLinearGradient(0,y1-H*.05,0,y1);f.addColorStop(0,'rgba(25,15,35,0)');f.addColorStop(1,'rgba(60,45,60,.17)');g.fillStyle=f;g.fillRect(0,0,w,h2);return c}
 /* Bestaande setjes één keer in de nieuwe stijl zetten. */
 let upgrading=false;async function upgradeSets(){if(upgrading||dlg.open)return;upgrading=true;try{for(const id of S.sets.filter(s=>s.v!==SHAPE).map(s=>s.id)){const s=S.sets.find(x=>x.id===id);if(!s||dlg.open||W.id===id||!s.layers.every(l=>S.items.some(i=>i.id===l.item&&i.cutout)))continue;const L0=s.layers,n={...s,v:SHAPE,layers:s.layers.map(l=>({...l}))};await arrange(n.layers,n.photo);n.thumb=await renderSet(n);if(S.sets.find(x=>x.id===id)===s&&s.layers===L0&&W.id!==id){await save('sets',n);if(tab==='setjes'&&!dlg.open)show()}await new Promise(r=>setTimeout(r,60))}}catch(e){console.warn(e)}finally{upgrading=false}}
