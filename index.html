@@ -9,9 +9,9 @@
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
 <link rel="stylesheet" href="app.css"></head>
 <body>
-<header><h1 id="title">Kledingkast</h1><button id="btnMe" class="ghost">Mijn foto</button></header>
+<header><h1 id="title">Kledingkast</h1><button id="btnMe" hidden class="ghost">Mijn foto</button></header>
 <main id="main"></main>
-<nav aria-label="Hoofdmenu"><button data-tab="kast">Kast</button><button data-tab="maken">Maken</button><button data-tab="setjes">Setjes</button></nav>
+<nav hidden aria-label="Hoofdmenu"><button data-tab="kast">Kast</button><button data-tab="maken">Maken</button><button data-tab="setjes">Setjes</button></nav>
 <dialog id="dlg"></dialog><div id="toast" role="status"></div>
 <input type="file" id="pick" accept="image/*" hidden>
 <script src="config.js"></script><script src="sync.js"></script><script src="app.js"></script></body></html>
