@@ -84,7 +84,7 @@ function itemForm(item,base,title,multi){return new Promise(done=>{
   const fin=v=>{delete dlg.dataset.lock;onClose=null;done(v)};dlg.dataset.lock=1;onClose=()=>{delete dlg.dataset.lock;done('stop')};
   sheet(h('h2',{},title),cv,tip,h('div',{className:'row'},bWipe,bLasso,bReset),tolRow,
    h('label',{className:'f'},'Soort',type),h('label',{className:'f'},'Naam (mag leeg)',name),h('label',{className:'c'},wish,'Heeft ze nog niet: op de verlanglijst'),h('label',{className:'f'},'Link naar de winkel (mag leeg)',link),
-   h('div',{className:'row between'},h('button',{type:'button',onclick:()=>fin('stop')},multi?'Stoppen':'Annuleren'),multi&&h('button',{type:'button',onclick:()=>fin('skip')},'Overslaan'),
+   h('div',{className:'row between foot'},h('button',{type:'button',onclick:()=>fin('stop')},multi?'Stoppen':'Annuleren'),multi&&h('button',{type:'button',onclick:()=>fin('skip')},'Overslaan'),
     h('button',{type:'button',className:'primary',onclick:guard(async e=>{let l=link.value.trim();if(l&&!/^https?:\/\//i.test(l))l='https://'+l;if(l){try{new URL(l)}catch{toast('Deze link klopt niet.');return}}
      e.target.disabled=true;try{const it={...item,id:item.id||uid(),at:item.at||Date.now(),type:type.value,name:name.value.trim(),link:l,wish:wish.checked,cutout,img:changed?await(cutout?cutBlob(cur):toBlob(cur)):item.img};await save('items',it);fin(it)}finally{e.target.disabled=false}})},'Bewaren')))})}
 async function openItem(it){sheet(h('img',{className:'big',src:url(it.img),alt:it.name||it.type}),h('h2',{},it.name||it.type),h('p',{className:'mute'},it.type+(it.wish?', op de verlanglijst':'')),
@@ -96,23 +96,24 @@ async function openItem(it){sheet(h('img',{className:'big',src:url(it.img),alt:i
 
 /* ---------- schermen ---------- */
 let tab='kast',onlyWish=false,setCat='';
-const card=(it,fn)=>h('button',{className:'it',onclick:()=>fn(it),'aria-label':(it.name||it.type)+(it.wish?', verlanglijst':'')},it.wish&&h('i',{className:'wish',style:'font-style:normal'},'Wens'),h('span',{className:'ph'},h('img',{src:url(it.img),alt:'',loading:'lazy',draggable:false})),h('b',{},it.name||''));
+const card=(it,fn)=>h('button',{className:'it',onclick:()=>fn(it),'aria-label':(it.name||it.type)+(it.wish?', verlanglijst':'')},it.wish&&h('i',{className:'wish'},ico('star')),h('span',{className:'ph'+(it.cutout?' cutout':'')},h('img',{src:url(it.img),alt:'',loading:'lazy',draggable:false})),h('b',{},it.name||''));
 const chip=(t,on,fn)=>h('button',{className:'chip','aria-pressed':on,onclick:fn},t);
-const addBtn=()=>h('button',{className:'primary',onclick:()=>pick(guard(addFiles),{multiple:true})},'Foto\'s toevoegen');
-function vKast(){if(!S.items.length)return[h('div',{className:'empty'},h('h2',{},'De kast is nog leeg'),h('p',{},'Kies foto\'s van kleding. Je mag er meerdere tegelijk kiezen en loopt ze daarna één voor één langs.'),h('div',{className:'row'},addBtn(),h('button',{onclick:doImport},'Kast openen uit bestand')))];
-  const L=S.items.filter(i=>!onlyWish||i.wish);return[h('div',{className:'row between'},h('div',{className:'row'},chip('Alles',!onlyWish,()=>{onlyWish=false;show()}),chip('Verlanglijst',onlyWish,()=>{onlyWish=true;show()})),addBtn()),
+const addPick=()=>pick(guard(addFiles),{multiple:true});
+const addBtn=()=>h('button',{className:'primary',onclick:addPick},ico('plus'),'Foto\'s toevoegen'),fab=()=>h('button',{className:'fab','aria-label':'Foto\'s toevoegen',onclick:addPick},ico('plus'));
+function vKast(){if(!S.items.length)return[h('div',{className:'empty'},ico('hanger'),h('h2',{},'De kast is nog leeg'),h('p',{},'Kies foto\'s van kleding. Je mag er meerdere tegelijk kiezen en loopt ze daarna één voor één langs.'),h('div',{className:'row'},addBtn(),h('button',{onclick:doImport},'Kast openen uit bestand')))];
+  const L=S.items.filter(i=>!onlyWish||i.wish);return[h('div',{className:'chips'},chip('Alles',!onlyWish,()=>{onlyWish=false;show()}),chip('Verlanglijst',onlyWish,()=>{onlyWish=true;show()})),fab(),
   !L.length&&h('div',{className:'empty'},h('p',{},'Nog niets op de verlanglijst. Voeg een foto of schermafbeelding uit een webshop toe en vink de verlanglijst aan.')),
-  TYPES.map(t=>{const l=L.filter(i=>i.type===t);return l.length&&h('section',{className:'rail'},h('h3',{},t,h('span',{className:'mute'},'  '+l.length)),h('div',{className:'hang'},l.map(i=>card(i,openItem))))}).filter(Boolean)].filter(Boolean)}
+  TYPES.map(t=>{const l=L.filter(i=>i.type===t);return l.length&&h('section',{className:'rail'},h('h3',{},t,h('span',{className:'mute'},l.length)),h('div',{className:'hang'},l.map(i=>card(i,openItem))))}).filter(Boolean)].filter(Boolean)}
 
 const W={id:null,layers:[],photo:undefined,sel:-1,type:'',name:'',cats:[]};
 const reset=()=>Object.assign(W,{id:null,layers:[],photo:S.me,sel:-1,name:'',cats:[]});
 function addLayer(it){const p=POS[it.type],l={item:it.id,x:p[0],y:p[1],w:p[2],r:0},rank=x=>Z.indexOf(S.items.find(i=>i.id===x.item).type);let i=W.layers.findIndex(x=>rank(x)>Z.indexOf(it.type));if(i<0)i=W.layers.length;W.layers.splice(i,0,l);W.sel=i}
 function surprise(){const own=S.items,r=t=>{const l=own.filter(i=>i.type===t);return l[Math.random()*l.length|0]};const dress=r('Jurk'),top=r('Bovenstuk'),bot=r('Onderstuk');
   const useDress=dress&&(!(top&&bot)||Math.random()<.35);W.layers=[];[...(useDress?[dress]:[top,bot]),r('Schoenen'),Math.random()<.5&&r('Tas'),Math.random()<.3&&r('Jas')].filter(Boolean).forEach(addLayer);W.sel=-1}
-function vMaken(){W.layers=W.layers.filter(l=>S.items.some(i=>i.id===l.item));if(W.photo===undefined)W.photo=S.me;if(!S.items.length)return[h('div',{className:'empty'},h('h2',{},'Eerst kleding nodig'),h('p',{},'Voeg een paar kledingstukken toe, daarna maak je hier setjes.'),addBtn())];
-  const stage=h('div',{className:'stage'}),size=h('input',{type:'range',min:8,max:130,'aria-label':'Grootte'}),rot=h('input',{type:'range',min:-180,max:180,'aria-label':'Draaien'}),bar=h('div',{className:'bar'}),tools=h('div',{className:'tools'},h('span',{},'Grootte'),size,h('span',{},'Draai'),rot);let els=[];
+function vMaken(){W.layers=W.layers.filter(l=>S.items.some(i=>i.id===l.item));if(W.photo===undefined)W.photo=S.me;if(!S.items.length)return[h('div',{className:'empty'},ico('layers'),h('h2',{},'Eerst kleding nodig'),h('p',{},'Voeg een paar kledingstukken toe, daarna maak je hier setjes.'),addBtn())];
+  const stage=h('div',{className:'stage'}),size=h('input',{type:'range',min:8,max:130,'aria-label':'Grootte'}),rot=h('input',{type:'range',min:-180,max:180,'aria-label':'Draaien'}),bar=h('div',{className:'bar'}),acts=h('div',{className:'bar'}),tools=h('div',{className:'tools'},h('span',{},'Grootte'),size,h('span',{},'Draai'),rot);let els=[];
   const place=i=>{const l=W.layers[i],e=els[i];Object.assign(e.style,{left:l.x*100+'%',top:l.y*100+'%',width:l.w*100+'%',transform:`translate(-50%,-50%) rotate(${l.r}deg)`})};
-  const sync=()=>{const l=W.layers[W.sel];els.forEach((e,i)=>e.classList.toggle('sel',i===W.sel));size.disabled=rot.disabled=!l;if(l){size.value=l.w*100;rot.value=l.r}bar.querySelectorAll('[data-l]').forEach(b=>b.disabled=!l)};
+  const sync=()=>{const l=W.layers[W.sel];els.forEach((e,i)=>e.classList.toggle('sel',i===W.sel));size.disabled=rot.disabled=!l;if(l){size.value=l.w*100;rot.value=l.r}tools.hidden=bar.hidden=!l;acts.hidden=!!l};
   const draw=()=>{const ph=S.photos.find(p=>p.id===W.photo);els=W.layers.map(l=>h('img',{className:'l',src:url(S.items.find(i=>i.id===l.item).img),alt:'',draggable:false}));
    stage.replaceChildren(...(ph?[h('img',{className:'me',src:url(ph.img),alt:'Jouw foto'})]:[]),...els,...(els.length?[]:[h('div',{className:'hint'},ph?'':'Tik hieronder op kleding om te beginnen')]));els.forEach((_,i)=>place(i));sync()};
   const move=d=>{const j=W.sel+d;if(j<0||j>=W.layers.length)return;const[l]=W.layers.splice(W.sel,1);W.layers.splice(j,0,l);W.sel=j;draw()};
@@ -125,15 +126,15 @@ function vMaken(){W.layers=W.layers.filter(l=>S.items.some(i=>i.id===l.item));if
    st.l.x=Math.min(1,Math.max(0,st.x+(c.x-c0.x)/R.width));st.l.y=Math.min(1,Math.max(0,st.y+(c.y-c0.y)/R.height));
    if(b&&st.b){const[d,g]=geo(a,b),[d0,g0]=geo(st.a,st.b);st.l.w=Math.min(1.3,Math.max(.08,st.w*d/Math.max(d0,1)));st.l.r=((st.r+g-g0+540)%360+360)%360-180}place(W.sel);sync()};
   stage.onpointerup=stage.onpointercancel=e=>{P.delete(e.pointerId);start()};
-  bar.append(h('button',{'data-l':1,onclick:()=>move(1)},'Naar voren'),h('button',{'data-l':1,onclick:()=>move(-1)},'Naar achter'),h('button',{'data-l':1,onclick:()=>{W.layers.splice(W.sel,1);W.sel=-1;draw()}},'Weghalen'),
-   h('button',{onclick:()=>{surprise();draw()}},'Verras me'),h('button',{onclick:()=>{if(S.me){W.photo=W.photo?null:S.me;draw()}else openMe()}},'Mijn foto aan/uit'),h('button',{onclick:()=>{if(!W.layers.length||confirm('Opnieuw beginnen? Wat je nu hebt neergelegd verdwijnt.')){reset();show()}}},'Leegmaken'));
+  bar.append(h('button',{onclick:()=>move(1)},ico('up'),'Naar voren'),h('button',{onclick:()=>move(-1)},ico('down'),'Naar achter'),h('button',{onclick:()=>{W.layers.splice(W.sel,1);W.sel=-1;draw()}},ico('trash'),'Weghalen'),h('button',{onclick:()=>{W.sel=-1;sync()}},ico('check'),'Klaar'));
+  acts.append(h('button',{className:'lead',onclick:()=>{surprise();draw()}},ico('spark'),'Verras me'),h('button',{onclick:()=>{if(S.me){W.photo=W.photo?null:S.me;draw()}else openMe()}},ico('user'),'Foto aan/uit'),h('button',{onclick:()=>{if(!W.layers.length||confirm('Opnieuw beginnen? Wat je nu hebt neergelegd verdwijnt.')){reset();show()}}},ico('trash'),'Leegmaken'));
   const railBox=h('div',{className:'hang mini'}),chips=h('div',{className:'chips',style:'padding-bottom:4px'});
   const rail=()=>{const l=S.items.filter(i=>!W.type||i.type===W.type);railBox.replaceChildren(...l.map(i=>card(i,x=>{addLayer(x);draw()})));chips.replaceChildren(...['',...TYPES.filter(t=>S.items.some(i=>i.type===t))].map(t=>chip(t||'Alles',W.type===t,()=>{W.type=t;rail()})))};
-  rail();draw();return[stage,tools,bar,chips,railBox,h('button',{className:'primary',style:'width:100%;margin-top:4px',onclick:()=>W.layers.length?saveSet():toast('Leg eerst kleding neer.')},W.id?'Setje bijwerken':'Setje bewaren')]}
+  rail();draw();return[stage,h('div',{className:'panel'},tools,bar,acts),chips,railBox,h('button',{className:'primary wide',onclick:()=>W.layers.length?saveSet():toast('Leg eerst kleding neer.')},W.id?'Setje bijwerken':'Setje bewaren')]}
 function saveSet(){const name=h('input',{value:W.name,maxLength:60,placeholder:'Bijvoorbeeld: borrel vrijdag'}),sel=new Set(W.cats);
   sheet(h('h2',{},W.id?'Setje bijwerken':'Setje bewaren'),h('label',{className:'f'},'Naam (mag leeg)',name),h('h3',{},'Categorieën'),catChips(sel),h('div',{className:'row between'},h('button',{onclick:shut},'Annuleren'),h('button',{className:'primary',onclick:guard(async()=>{
    const old=S.sets.find(s=>s.id===W.id),s={id:W.id||uid(),at:old?old.at:Date.now(),name:name.value.trim(),cats:[...sel],photo:W.photo||null,layers:W.layers.map(l=>({...l}))};s.thumb=await renderSet(s);await save('sets',s);reset();shut();setCat='';show('setjes');toast('Setje bewaard')})},'Bewaren')))}
-function vSetjes(){if(!S.sets.length)return[h('div',{className:'empty'},h('h2',{},'Nog geen setjes'),h('p',{},'Combineer kleding bij Maken en bewaar wat je leuk vindt.'),h('button',{className:'primary',onclick:()=>show('maken')},'Setje maken'))];
+function vSetjes(){if(!S.sets.length)return[h('div',{className:'empty'},ico('heart'),h('h2',{},'Nog geen setjes'),h('p',{},'Combineer kleding bij Maken en bewaar wat je leuk vindt.'),h('button',{className:'primary',onclick:()=>show('maken')},'Setje maken'))];
   const L=S.sets.filter(s=>!setCat||s.cats.includes(setCat));return[h('div',{className:'chips'},['',...S.cats.filter(c=>S.sets.some(s=>s.cats.includes(c)))].map(c=>chip(c||'Alles',setCat===c,()=>{setCat=c;show()}))),
   h('div',{className:'grid'},L.map(s=>h('button',{className:'set',onclick:()=>openSet(s)},h('img',{src:url(s.thumb),alt:'',loading:'lazy'}),h('div',{},s.name||'Setje',h('div',{className:'mute',style:'padding:0;font-weight:400'},s.cats.join(', '))))))]}
 function openSet(s){const its=s.layers.map(l=>S.items.find(i=>i.id===l.item)).filter(Boolean),links=its.filter(i=>i.link);
@@ -166,7 +167,10 @@ function doImport(){pick(guard(async([f])=>{toast('Kast wordt geopend');const rd
   await setMeta('cats',[...new Set([...S.cats,...head.cats])]);if(!S.me&&head.me)await setMeta('me',head.me);reset();shut();show('kast');toast(`${n} kledingstukken geopend`)}),{accept:'.txt,text/plain'})}
 
 const V={kast:vKast,maken:vMaken,setjes:vSetjes},T={kast:'Kledingkast',maken:'Setje maken',setjes:'Setjes'};
-function show(t=tab){const same=t===tab;tab=t;$('#title').textContent=T[t];$('#main').replaceChildren(...V[t]().flat().filter(Boolean));document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(!same)scrollTo(0,0)}
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));$('#btnMe').onclick=openMe;
+const aantal=(n,a,b)=>n?n+' '+(n===1?a:b):'';
+const SUB={kast:()=>[aantal(S.items.length,'kledingstuk','kledingstukken'),aantal(S.items.filter(i=>i.wish).length,'wens','wensen')].filter(Boolean).join(', '),maken:()=>W.id?'Je past een bewaard setje aan':'Sleep, vergroot en combineer',setjes:()=>aantal(S.sets.length,'setje','setjes')+(S.sets.length?' bewaard':'')};
+let drawn=false;
+function show(t=tab){const same=t===tab;tab=t;$('#title').textContent=T[t];$('#sub').textContent=SUB[t]();const me=S.photos.find(p=>p.id===S.me);$('#btnMe').replaceChildren(me?h('img',{src:url(me.img),alt:''}):ico('user'));if(!same||!drawn){drawn=true;const m=$('#main');m.classList.remove('in');void m.offsetWidth;m.classList.add('in')}$('#main').replaceChildren(...V[t]().flat().filter(Boolean));document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(!same)scrollTo(0,0)}
+document.querySelectorAll('nav button').forEach(b=>{b.prepend(ico(b.dataset.i))});document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));$('#btnMe').onclick=openMe;
 (async()=>{try{db=await openDb();await load();navigator.storage?.persist?.()}catch(e){console.error(e);db=null;toast('Dit is een voorbeeld: hier wordt niets bewaard.')}if(CLOUD&&!sess)loginScreen();else{chrome(true);show();sync()}
   if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})})();

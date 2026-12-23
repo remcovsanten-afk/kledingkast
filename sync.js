@@ -59,11 +59,11 @@ function sync(){if(!CLOUD||!sess)return Promise.resolve();if(syncing){syncAgain=
 if(CLOUD){addEventListener('online',()=>sync());document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})}
 
 const chrome=on=>{$('nav').hidden=!on;$('#btnMe').hidden=!on};
-function loginScreen(msg){if(dlg.open)shut();chrome(false);$('#title').textContent='Kledingkast';
-  const mail=h('input',{type:'email',autocomplete:'username',required:true,value:''}),pw=h('input',{type:'password',autocomplete:'current-password',required:true}),err=h('p',{role:'alert',className:'danger'},msg||''),btn=h('button',{className:'primary',type:'submit',style:'width:100%'},'Inloggen');
+function loginScreen(msg){if(dlg.open)shut();chrome(false);$('#title').textContent='Kledingkast';$('#sub').textContent='';
+  const mail=h('input',{type:'email',autocomplete:'username',required:true,value:''}),pw=h('input',{type:'password',autocomplete:'current-password',required:true}),err=h('p',{role:'alert',className:'danger'},msg||''),btn=h('button',{type:'submit',className:'primary wide'},'Inloggen');
   $('#main').replaceChildren(h('form',{className:'empty',onsubmit:async e=>{e.preventDefault();btn.disabled=true;err.textContent='';try{keep(await auth('token?grant_type=password',{email:mail.value.trim(),password:pw.value}));chrome(true);show('kast');if(!S.items.length)toast('Je kast wordt opgehaald');await sync()}
     catch(x){console.warn(x);err.textContent=x instanceof LoginError?'E-mailadres of wachtwoord klopt niet.':x instanceof TypeError?'Geen verbinding. Controleer je internet.':'Inloggen lukt nu niet. Probeer het later opnieuw.'}finally{btn.disabled=false}}},
-    h('h2',{},'Welkom bij je kast'),h('label',{className:'f'},'E-mailadres',mail),h('label',{className:'f'},'Wachtwoord',pw),err,btn))}
+    ico('hanger'),h('h2',{},'Welkom bij je kast'),h('label',{className:'f'},'E-mailadres',mail),h('label',{className:'f'},'Wachtwoord',pw),err,btn))}
 async function logout(){await sync();const n=pending();if(!sess)return;if(!confirm(n?`${n} wijziging(en) staan nog niet online en gaan verloren. Toch uitloggen?`:'Uitloggen? De kast blijft online bewaard en verdwijnt van dit toestel.'))return;
   const t=sess.a;setSess(null);clearTimeout(syncTimer);if(syncing)await syncing;auth('logout?scope=local',null,'POST',t).catch(()=>{});for(const s of STORES)if(db)await tx(s,'readwrite',o=>o.clear());location.reload()}
 function accountBox(){if(!CLOUD)return[];const n=pending();return[h('h2',{style:'margin-top:28px'},'Account'),h('p',{className:'mute'},`Ingelogd als ${sess?.mail||''}. `+(syncErr||(n?`${n} wijziging(en) worden nog online opgeslagen.`:'Alles is online opgeslagen.'))),
