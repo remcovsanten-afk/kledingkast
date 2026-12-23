@@ -12,7 +12,7 @@ async function hang(el){const it=S.items.find(i=>i.id===el.dataset.id);if(!it||!
   const im=el.querySelector('img');im.src=m.url;await im.decode?.().catch(()=>{});const t=(z.t||.6)*w;el.style.cssText=`--w:${w.toFixed(1)}px;--h:${H.toFixed(1)}px;--t:${t.toFixed(1)}px;--c:${((z.c-.5)*w).toFixed(1)}px`;el.classList.add('ready')}
 function card(it,fn,mini){const [rw,rh]=ROOM[it.type],k=mini?MINI:1,how=!it.cutout?'photo':['Bovenstuk','Jurk','Jas'].includes(it.type)?'top':it.type==='Onderstuk'?'clipped':it.type==='Schoenen'?'stand':'loop';
   const ph=h('span',{className:`ph ${how}${mini?' small':''}`,style:`--w:${rw*k}px;--h:${rh*k}px;--t:${rw*k*.7}px`},how!=='stand'&&hook(),how==='top'&&arms(),h('img',{src:url(it.img),alt:'',draggable:false}),how==='clipped'&&clips(),it.wish&&h('i',{className:'wish'},ico('star')));ph.dataset.id=it.id;
-  const b=h('button',{className:'it','aria-label':(it.name||it.type)+(it.wish?', verlanglijst':''),onclick:()=>fn(it),oncontextmenu:e=>e.preventDefault()},ph,h('b',{},it.name||''));if(!mini)grab(b,it);if(it.cutout)seen.observe(ph);return b}
+  const b=h('button',{className:'it','aria-label':(it.name||it.type)+(it.wish?', winkelrek':''),onclick:()=>fn(it),oncontextmenu:e=>e.preventDefault()},ph,h('b',{},it.name||''));if(!mini)grab(b,it);if(it.cutout)seen.observe(ph);return b}
 /* Een rij met pijlen, zodat bladeren ook met de muis kan. */
 const spots={};
 function rail(cls,kids,key){const box=h('div',{className:'hang '+cls},kids),go=d=>box.scrollBy({left:d*box.clientWidth*.75,behavior:'smooth'}),L=h('button',{className:'arr l','aria-label':'Vorige kleding',onclick:()=>go(-1)},ico('left')),R=h('button',{className:'arr r','aria-label':'Volgende kleding',onclick:()=>go(1)},ico('right')),w=h('div',{className:'railbox'},box,L,R);
@@ -24,19 +24,20 @@ function grab(b,it){b.addEventListener('pointerdown',e=>{if(e.pointerType!=='mou
   b.addEventListener('touchstart',e=>{letGo();if(e.touches.length>1)return;const t=e.touches[0];press={it,b,x:t.clientX,y:t.clientY,touch:true};press.timer=setTimeout(()=>press&&lift(),380)},{passive:true})}
 function letGo(){if(press){clearTimeout(press.timer);press=null}}
 function lift(){const{it,b,x,y}=press,p=b.querySelector('.ph');const g=h('div',{className:'ghost'},h('img',{src:p.querySelector('img').src,alt:''}));
-  const tray=h('div',{className:'tray'},h('p',{},'Laat los op een soort of op de prullenbak'),TYPES.map(t=>{const z=h('span',{className:t===it.type?'now':''},t);z.dataset.drop=t;return z}),(()=>{const z=h('span',{className:'bin'},ico('trash'),'Prullenbak');z.dataset.drop='weg';return z})());
+  const tray=h('div',{className:'tray'},h('p',{},'Laat los op een soort of op de prullenbak'),TYPES.map(t=>{const z=h('span',{className:t===it.type?'now':''},t);z.dataset.drop=t;return z}),(()=>{const z=h('span',{className:'bin'},ico('trash'),'Prullenbak');z.dataset.drop='weg';return z})(),(()=>{const z=h('span',{className:'rack'},ico('hanger'),it.wish?'Naar je eigen kast':'Naar het winkelrek');z.dataset.drop='rek';return z})());
   document.body.append(tray,g);document.body.classList.add('dragging');b.classList.add('lifted');drag={it,b,g,tray,x,y,over:null};navigator.vibrate?.(15);follow(x,y);tick()}
 function follow(x,y){drag.x=x;drag.y=y;drag.g.style.transform=`translate(${x}px,${y}px)`;const z=document.elementFromPoint(x,y)?.closest('[data-drop]')||null;if(z!==drag.over){drag.over?.classList.remove('over');z?.classList.add('over');drag.over=z;drag.g.classList.toggle('bye',z?.dataset.drop==='weg')}}
 function tick(){if(!drag)return;const top=90,bot=drag.tray.getBoundingClientRect().top;if(drag.y<top)scrollBy(0,-9);else if(drag.y<bot&&drag.y>bot-50)scrollBy(0,9);requestAnimationFrame(tick)}
 function move(x,y,e){if(drag){e.preventDefault();follow(x,y)}else if(press){const d=Math.hypot(x-press.x,y-press.y);if(press.touch){if(d>9)letGo()}else if(d>6){lift();follow(x,y)}}}
 function drop(cancel){const d=drag;letGo();if(!d)return;drag=null;dropped=Date.now();d.g.remove();d.tray.remove();d.over?.classList.remove('over');d.b.classList.remove('lifted');document.body.classList.remove('dragging');const to=!cancel&&d.over?.dataset.drop;if(!to||to===d.it.type)return;
-  setTimeout(guard(async()=>{const it=S.items.find(i=>i.id===d.it.id);if(!it)return;if(to==='weg'){if(await deleteItem(it)){show();toast('Verwijderd')}}else{await retype(it,to);show();toast('Verplaatst naar '+to)}}),30)}
+  setTimeout(guard(async()=>{const it=S.items.find(i=>i.id===d.it.id);if(!it)return;if(to==='weg'){if(await deleteItem(it)){show();toast('Verwijderd')}}else if(to==='rek'){await toRack(it,!it.wish);show();toast(it.wish?'Hangt nu in je eigen kast':'Hangt nu in het winkelrek')}else{await retype(it,to);show();toast('Verplaatst naar '+to)}}),30)}
 addEventListener('pointermove',e=>{if(e.pointerType==='mouse')move(e.clientX,e.clientY,e)});
 addEventListener('pointerup',e=>{if(e.pointerType==='mouse')drop()});
 addEventListener('touchmove',e=>{const t=e.touches[0];move(t.clientX,t.clientY,e)},{passive:false});
 addEventListener('touchend',e=>{if(drag)e.preventDefault();drop()},{passive:false});addEventListener('touchcancel',()=>drop(true));addEventListener('blur',()=>drop(true));
 addEventListener('keydown',e=>{if(e.key==='Escape'&&drag){e.preventDefault();drop(true)}});
 addEventListener('click',e=>{if(Date.now()-dropped<250){e.preventDefault();e.stopPropagation()}},true);
+const toRack=(it,wish)=>save('items',{...S.items.find(i=>i.id===it.id),wish});
 async function retype(it,type){await save('items',{...it,type});const rank=l=>Z.indexOf(S.items.find(i=>i.id===l.item)?.type);S.sets=S.sets.map(s=>s.layers.some(l=>l.item===it.id)?{...s,v:0,layers:s.layers.slice().sort((a,b)=>rank(a)-rank(b))}:s);setTimeout(upgradeSets,300)}
 async function deleteItem(it){const n=S.sets.filter(s=>s.layers.some(l=>l.item===it.id)).length;if(!confirm(n?`Dit zit in ${n} setje(s) en verdwijnt daar ook uit. Verwijderen?`:`${it.name||'Dit kledingstuk'} verwijderen?`))return false;
   await remove('items',it.id);for(const o of S.photos.filter(p=>p.of===it.id))await remove('photos',o.id);W.layers=W.layers.filter(l=>l.item!==it.id);for(const s of S.sets.filter(s=>s.layers.some(l=>l.item===it.id))){s.layers=s.layers.filter(l=>l.item!==it.id);s.thumb=await renderSet(s);await save('sets',s)}lookDb(o=>o.delete(it.id)).catch(()=>{});return true}

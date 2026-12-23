@@ -1,7 +1,7 @@
 'use strict';
 /* Zet een plat gefotografeerd, uitgeknipt kledingstuk 'in model': recht en hangend, met zacht licht.
    Het resultaat wordt niet opgeslagen; de foto in de kast blijft zoals hij is. */
-const SHAPE=5,looks=new WeakMap;
+const SHAPE=6,looks=new WeakMap;
 const lookUrl=it=>looks.get(it.img)?.url||url(it.img);
 const smooth=(a,r)=>{const o=new Float32Array(a.length);for(let k=0;k<2;k++){for(let i=0;i<a.length;i++){let s=0,n=0;for(let j=Math.max(0,i-r);j<=Math.min(a.length-1,i+r);j++){s+=a[j];n++}o[i]=s/n}a=o.slice()}return a};
 const lerp=(a,b,t)=>a+(b-a)*Math.min(1,Math.max(0,t));
@@ -53,7 +53,20 @@ async function makeModel(it){const sig=[SHAPE,it.type,it.img.size,it.img.type,it
   looks.set(it.img,o);return o}
 /* Beeld van een laag: gewoon, of ingestopt als l.tk = [taille, onderkant, breedte van de band], als deel van hoogte en breedte. */
 const tucks=new WeakMap;
-function layerLook(l,it){const m=looks.get(it.img);if(!m||!l.tk)return{url:lookUrl(it),img:m?.img};const key=l.tk.join();let t=tucks.get(m.img);if(!t||t.key!==key){const img=tuckIn(m.img,l.tk);t={key,img,url:img.toDataURL()};tucks.set(m.img,t)}return t}
+function layerLook(l,it){const m=looks.get(it.img);if(m&&l.op){const o=openJacket(m.img);return{img:o,url:o.src??=o.toDataURL()}}if(!m||!l.tk&&!l.un)return{url:lookUrl(it),img:m?.img};const key=[l.tk,l.un].join('|');let t=tucks.get(m.img);if(!t||t.key!==key){let img=l.tk?tuckIn(m.img,l.tk):m.img;if(l.un)img=under(img,l.un);t={key,img,url:img.toDataURL()};tucks.set(m.img,t)}return t}
+/* Onder een jasje: wat buiten de opening valt (mouwen, schouders) zit in het jasje. un = [midden, halve breedte, tot welke hoogte, zoom]. */
+function under(src,[c,hw,to,hem=1]){const w=src.naturalWidth||src.width,H=src.naturalHeight||src.height,o=h('canvas',{width:w,height:H}),g=o.getContext('2d');g.drawImage(src,0,0,w,H);const y=to*H;g.clearRect(0,0,(c-hw)*w,y);g.clearRect((c+hw)*w,0,w,y);if(hem<1)g.clearRect(0,hem*H,w,H);return o}
+/* Hang een dichtgeknoopt jasje open: hanger en label weg, de twee voorpanden draaien naar opzij. */
+const jackets=new WeakMap;
+function openJacket(src){if(jackets.has(src))return jackets.get(src);const w=src.naturalWidth||src.width,H=src.naturalHeight||src.height,c0=h('canvas',{width:w,height:H});c0.getContext('2d').drawImage(src,0,0,w,H);const d=pixels(c0).data,L=new Int32Array(H).fill(-1),R=new Int32Array(H);
+  for(let y=0;y<H;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>110){if(L[y]<0)L[y]=x;R[y]=x+1}
+  let top=0;while(top<H*.2&&(L[top]<0||R[top]-L[top]<w*.3))top++;if(top>=H*.2)top=0;
+  const h1=H-top,hh=Math.round(h1*.94),c=h('canvas',{width:w,height:hh}),g=c.getContext('2d'),m=w/2;g.imageSmoothingQuality='high';
+  for(let y=0;y<hh;y++){const t=y/hh,sy=top+y*h1/hh,s0=w*.12*Math.max(0,1-t/.5),o0=w*(t<.5?lerp(.125,.115,t/.5):lerp(.115,.17,(t-.5)/.5)),k=(m-o0)/(m-s0),sh=Math.min(1.3,H-sy);if(sh<=0)continue;
+    g.drawImage(c0,0,sy,m-s0,sh,0,y,(m-s0)*k,1);g.drawImage(c0,m+s0,sy,m-s0,sh,m+o0,y,(m-s0)*k,1)}
+  // rond de punten van de kraag af
+  g.globalCompositeOperation='destination-out';for(const s of[-1,1]){const x=m+s*w*.12,r=w*.075;g.beginPath();g.moveTo(x-s*w*.02,-1);g.lineTo(x+s*r,-1);g.quadraticCurveTo(x+s*r*.25,r*.25,x-s*w*.02,r*1.5);g.fill()}g.globalCompositeOperation='source-over';
+  jackets.set(src,c);return c}
 function tuckIn(src,[ws,cut,band]){const w=src.naturalWidth||src.width,H=src.naturalHeight||src.height,c0=h('canvas',{width:w,height:H});c0.getContext('2d').drawImage(src,0,0,w,H);const d=pixels(c0).data,y1=Math.round(ws*H),h2=Math.round(cut*H),y0=Math.round(y1*.42),L=new Float32Array(H),R=new Float32Array(H);
   let a=0,b=w;for(let y=0;y<H;y++){let s=-1,e=-1;for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>110){if(s<0)s=x;e=x+1}if(s>=0){a=s;b=e}L[y]=a;R[y]=b}
   const l=smooth(L,Math.round(H*.02)),r=smooth(R,Math.round(H*.02)),c=h('canvas',{width:w,height:h2}),g=c.getContext('2d',{willReadFrequently:true}),mid=w/2;let n=0,s=0;for(let y=y0;y<y1;y++){s+=(l[y]+r[y])/2;n++}const cx=n?s/n:mid;

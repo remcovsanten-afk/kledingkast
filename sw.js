@@ -1,6 +1,6 @@
 // Netwerk eerst en altijd vers, zodat updates direct zichtbaar zijn; zonder internet de laatst bewaarde versie.
 // De grote bestanden in ml/ veranderen niet en worden één keer opgehaald.
-const C='kledingkast-10',M='kledingkast-ml-1',F=['./','index.html','app.css','app.js','cut.js','shape.js','wear.js','closet.js','open.js','cut-worker.js','sync.js','config.js','icons.js','fonts/bodoni.woff2','fonts/instrument.woff2','manifest.webmanifest','icon-180.png','icon-512.png'];
+const C='kledingkast-11',M='kledingkast-ml-1',F=['./','index.html','app.css','app.js','cut.js','shape.js','wear.js','closet.js','open.js','cut-worker.js','sync.js','config.js','icons.js','fonts/bodoni.woff2','fonts/instrument.woff2','manifest.webmanifest','icon-180.png','icon-512.png'];
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!==M).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;
