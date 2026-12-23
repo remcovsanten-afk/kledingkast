@@ -39,7 +39,8 @@ async function push(){
 async function pull(){let rows=[];const since=S.since?new Date(Date.parse(S.since)-60000).toISOString():'1970-01-01T00:00:00Z';
   for(let o=0;;o+=500){const l=await(await api(`/rest/v1/things?select=*&updated_at=gt.${encodeURIComponent(since)}&order=updated_at,id&limit=500&offset=${o}`)).json();rows.push(...l);if(l.length<500)break}
   let changed=false,missed=false;const last=rows.at(-1)?.updated_at,rank={photos:0,items:1,sets:2,meta:3};rows.sort((a,b)=>rank[a.s]-rank[b.s]);
-  for(const r of rows){if(r.s==='meta'){const id=r.id.slice(5);if(!['cats','me'].includes(id)||S.metaDirty.has(id)||JSON.stringify(S[id])===JSON.stringify(r.data.v))continue;S[id]=r.data.v;await put('meta',{id,v:S[id]});if(id==='me'&&!W.layers.length)W.photo=S.me;changed=true;continue}
+  const todo=rows.filter(r=>r.s==='items'&&!r.deleted).length;let got=0;if(todo)onPull?.(0,todo);
+  for(const r of rows){if(r.s==='items'&&!r.deleted)onPull?.(++got,todo);if(r.s==='meta'){const id=r.id.slice(5);if(!['cats','me'].includes(id)||S.metaDirty.has(id)||JSON.stringify(S[id])===JSON.stringify(r.data.v))continue;S[id]=r.data.v;await put('meta',{id,v:S[id]});if(id==='me'&&!W.layers.length)W.photo=S.me;changed=true;continue}
     if(!['items','sets','photos'].includes(r.s)||S.del[r.id])continue;const cur=()=>S[r.s].find(x=>x.id===r.id);let c=cur();if(c?._d)continue;
     if(r.deleted){if(c){await del(r.s,r.id);S[r.s]=S[r.s].filter(x=>x.id!==r.id);changed=true}continue}
     if(c&&c._u===r.updated_at)continue;const k=imgKey(r.s),{path,...data}=r.data;let b=c&&c._p===path?c[k]:null;
@@ -61,7 +62,7 @@ if(CLOUD){addEventListener('online',()=>sync());document.addEventListener('visib
 const chrome=on=>{$('nav').hidden=!on;$('#btnMe').hidden=!on};
 function loginScreen(msg){if(dlg.open)shut();chrome(false);$('#title').textContent='Kledingkast';$('#sub').textContent='';
   const mail=h('input',{type:'email',autocomplete:'username',required:true,value:''}),pw=h('input',{type:'password',autocomplete:'current-password',required:true}),err=h('p',{role:'alert',className:'danger'},msg||''),btn=h('button',{type:'submit',className:'primary wide'},'Inloggen');
-  $('#main').replaceChildren(h('form',{className:'empty',onsubmit:async e=>{e.preventDefault();btn.disabled=true;err.textContent='';try{keep(await auth('token?grant_type=password',{email:mail.value.trim(),password:pw.value}));chrome(true);show('kast');if(!S.items.length)toast('Je kast wordt opgehaald');await sync()}
+  $('#main').replaceChildren(h('form',{className:'empty',onsubmit:async e=>{e.preventDefault();btn.disabled=true;err.textContent='';try{keep(await auth('token?grant_type=password',{email:mail.value.trim(),password:pw.value}));await openCloset(()=>{chrome(true);show('kast');return sync()})}
     catch(x){console.warn(x);err.textContent=x instanceof LoginError?'E-mailadres of wachtwoord klopt niet.':x instanceof TypeError?'Geen verbinding. Controleer je internet.':'Inloggen lukt nu niet. Probeer het later opnieuw.'}finally{btn.disabled=false}}},
     ico('hanger'),h('h2',{},'Welkom bij je kast'),h('label',{className:'f'},'E-mailadres',mail),h('label',{className:'f'},'Wachtwoord',pw),err,btn))}
 async function logout(){await sync();const n=pending();if(!sess)return;if(!confirm(n?`${n} wijziging(en) staan nog niet online en gaan verloren. Toch uitloggen?`:'Uitloggen? De kast blijft online bewaard en verdwijnt van dit toestel.'))return;
