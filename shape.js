@@ -1,7 +1,7 @@
 'use strict';
 /* Zet een plat gefotografeerd, uitgeknipt kledingstuk 'in model': recht en hangend, met zacht licht.
    Het resultaat wordt niet opgeslagen; de foto in de kast blijft zoals hij is. */
-const SHAPE=7,looks=new WeakMap;
+const SHAPE=8,looks=new WeakMap;
 const lookUrl=it=>looks.get(it.img)?.url||url(it.img);
 const smooth=(a,r)=>{const o=new Float32Array(a.length);for(let k=0;k<2;k++){for(let i=0;i<a.length;i++){let s=0,n=0;for(let j=Math.max(0,i-r);j<=Math.min(a.length-1,i+r);j++){s+=a[j];n++}o[i]=s/n}a=o.slice()}return a};
 const lerp=(a,b,t)=>a+(b-a)*Math.min(1,Math.max(0,t));
