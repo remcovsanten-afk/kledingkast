@@ -21,13 +21,30 @@ function applyMask(src,m){const w=src.width,H=src.height,a=h('canvas',{width:N,h
   const c=h('canvas',{width:w,height:H}),g=c.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(a,0,0,w,H);const A=g.getImageData(0,0,w,H).data;g.clearRect(0,0,w,H);g.drawImage(src,0,0);const o=g.getImageData(0,0,w,H),d=o.data;
   for(let i=3;i<d.length;i+=4){let t=Math.min(1,Math.max(0,(A[i]/255-.42)/.36));d[i]=d[i]*t*t*(3-2*t)}g.putImageData(o,0,0);return trim(c)}
 /* Eerst grof zoeken, daarna ingezoomd op het kledingstuk voor scherpere randen. Geeft null als er niets is gevonden. */
-async function autoCut(src){let a=clean(await mask(src));if(a.part<.03){const b=clean((await mask(src,true)).map(v=>Math.min(1,v*1.3)));if(b.part>=.06&&b.part<.85)return applyMask(src,b.m)}if(a.part<.015)return null;const[x1,y1,x2,y2]=a.box,mx=(x2-x1)*.08,my=(y2-y1)*.08,X=Math.max(0,x1-mx),Y=Math.max(0,y1-my),W2=Math.min(1,x2+mx)-X,H2=Math.min(1,y2+my)-Y;
-  if(W2*H2<.8){const c=h('canvas',{width:Math.round(W2*src.width),height:Math.round(H2*src.height)});c.getContext('2d').drawImage(src,-X*src.width,-Y*src.height);const b=clean(await mask(c)),r=b.part*W2*H2/a.part;if(r>.75&&r<1.35)return applyMask(c,b.m)}
-  return applyMask(src,a.m)}
+async function autoCut(src){const r=await findCut(src);return r&&applyMask(r.c,mend(r.c,r.m))}
+/* Wit met strepen op een effen achtergrond: het model laat dan stroken weg. Alles wat niet via de achtergrond bereikbaar is en
+   binnen de vorm (of het spiegelbeeld ervan) valt, hoort er weer bij. Doet alleen iets als de vorm echt rafelig is. */
+function spread(m,r,grow){let a=m;for(const[s,t]of[[1,N],[N,1]]){const o=new Uint8Array(N*N);for(let j=0;j<N;j++)for(let i=0;i<N;i++){let v=grow?0:1;for(let k=Math.max(0,i-r);k<=Math.min(N-1,i+r);k++)if(!!a[j*t+k*s]===grow){v=grow?1:0;break}o[j*t+i*s]=v}a=o}return a}
+const close=(m,r)=>spread(spread(m,r,true),r,false);
+function mend(c,m){const A=Uint8Array.from(m,v=>v>=.5?1:0);let n=0,x1=N,x2=0;for(let i=0;i<N*N;i++)if(A[i]){n++;const x=i%N;if(x<x1)x1=x;if(x>x2)x2=x}
+  const C=close(A,7);let add=0;for(let i=0;i<N*N;i++)add+=C[i]-A[i];if(add<n*.05)return m;
+  const s=h('canvas',{width:N,height:N}),g=s.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,N,N);g.imageSmoothingQuality='high';g.drawImage(c,0,0,N,N);const d=g.getImageData(0,0,N,N).data;
+  const E=[];for(let i=0;i<N;i++)for(const p of[i,(N-1)*N+i,i*N,i*N+N-1])if(!A[p])E.push(p);if(E.length<N)return m;const bg=[0,1,2].map(k=>{const l=E.map(p=>d[p*4+k]).sort((a,b)=>a-b);return l[l.length>>1]}),off=p=>Math.max(...[0,1,2].map(k=>Math.abs(d[p*4+k]-bg[k])));
+  const wild=E.filter(p=>off(p)>10).length;if(wild>E.length*.12)return m; // geen effen achtergrond
+  const F=new Uint8Array(N*N),q=E.filter(p=>off(p)<=3);q.forEach(p=>F[p]=1);for(let a=0;a<q.length;a++){const p=q[a],x=p%N;for(const k of[x?p-1:-1,x<N-1?p+1:-1,p-N,p+N])if(k>=0&&k<N*N&&!F[k]&&off(k)<=3){F[k]=1;q.push(k)}}
+  // as van het kledingstuk: het midden van de vorm in de bovenste helft is het betrouwbaarst
+  let best=(x1+x2)/2,score=-1;for(let ax=Math.round(N*.35)*2;ax<=N*1.3;ax++){let k=0;for(let i=0;i<N*N;i+=3)if(A[i]){const x=ax-i%N;if(x>=0&&x<N&&A[i-i%N+x])k++}if(k>score){score=k;best=ax/2}}
+  const M=new Uint8Array(N*N);for(let i=0;i<N*N;i++){const x=Math.round(2*best-i%N);M[i]=A[i]||(x>=0&&x<N&&A[i-i%N+x])?1:0}
+  const Z=spread(close(M,9),2,true),core=close(M,7),O=new Uint8Array(N*N);for(let i=0;i<N*N;i++)O[i]=A[i]||Z[i]&&!F[i]||0;
+  const P=close(O,5),o=new Float32Array(N*N);for(let i=0;i<N*N;i++)o[i]=P[i]&&(O[i]||core[i])?Math.max(m[i],1):m[i];return clean(o).m}
+async function findCut(src){let a=clean(await mask(src));if(a.part<.03){const b=clean((await mask(src,true)).map(v=>Math.min(1,v*1.3)));if(b.part>=.06&&b.part<.85)return{c:src,m:b.m}}if(a.part<.015)return null;const[x1,y1,x2,y2]=a.box,mx=(x2-x1)*.08,my=(y2-y1)*.08,X=Math.max(0,x1-mx),Y=Math.max(0,y1-my),W2=Math.min(1,x2+mx)-X,H2=Math.min(1,y2+my)-Y;
+  if(W2*H2<.8){const c=h('canvas',{width:Math.round(W2*src.width),height:Math.round(H2*src.height)});c.getContext('2d').drawImage(src,-X*src.width,-Y*src.height);const b=clean(await mask(c)),r=b.part*W2*H2/a.part;if(r>.75&&r<1.35)return{c,m:b.m}}
+  return{c:src,m:a.m}}
 
 /* ---------- maten uit de uitgeknipte vorm ---------- */
 const sizes=new WeakMap;
-async function measure(it){const i=(await model(it)).img;if(sizes.has(i))return sizes.get(i);const w=120,H=Math.max(8,Math.round(w*(i.naturalHeight||i.height)/(i.naturalWidth||i.width))),c=h('canvas',{width:w,height:H}),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(i,0,0,w,H);const d=g.getImageData(0,0,w,H).data,on=(x,y)=>d[(y*w+x)*4+3]>110;
+async function measure(it){return gauge((await model(it)).img,it)}
+function gauge(i,it){if(sizes.has(i))return sizes.get(i);const w=120,H=Math.max(8,Math.round(w*(i.naturalHeight||i.height)/(i.naturalWidth||i.width))),c=h('canvas',{width:w,height:H}),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(i,0,0,w,H);const d=g.getImageData(0,0,w,H).data,on=(x,y)=>d[(y*w+x)*4+3]>110;
   let n=0,sx=0;for(let y=0;y<H;y++)for(let x=0;x<w;x++)if(on(x,y)){n++;sx+=x}const cx=Math.round(sx/Math.max(1,n));
   const ext=y=>{let a=-1,b=-1;for(let x=0;x<w;x++)if(on(x,y)){if(a<0)a=x;b=x}return a<0?null:[a,b+1]},run=y=>{if(!on(cx,y))return ext(y);let a=cx,b=cx;while(a>0&&on(a-1,y))a--;while(b<w-1&&on(b+1,y))b++;return[a,b+1]};
   const med=(f,p,q)=>{const l=[];for(let y=Math.floor(p*H);y<Math.min(H,Math.max(q*H,p*H+1));y++){const r=f(y);r&&l.push(r)}l.sort((a,b)=>a[1]-a[0]-b[1]+b[0]);return l[l.length>>1]};
@@ -38,7 +55,9 @@ async function measure(it){const i=(await model(it)).img;if(sizes.has(i))return 
   const o={hem,long:!!t0||hem<.96,a:H/w,t:t0||(r?Math.max(.15,(r[1]-r[0])/w):null),c:r?(r[0]+r[1])/2/w:.5};sizes.set(i,o);return o}
 /* Doelmaat in centimeters van een plat neergelegd kledingstuk, met grenzen voor de lengte. */
 const WAIST=41,FIT={Bovenstuk:[42,36,66,.6],Jas:[54,48,125,.6],Jurk:[37,75,138,.5],Onderstuk:[35,27,104,.55]},WIDE={Schoenen:27,Tas:28,Accessoire:20};
-async function garment(it){const m=await measure(it),f=FIT[it.type];let w=f?f[0]/(m.t||f[3]):WIDE[it.type],hh=w*m.a;if(f){const k=Math.min(f[2],Math.max(f[1],hh))/hh;w*=k;hh*=k}if(it.type==='Accessoire'&&hh>28){w*=28/hh;hh=28}if(it.type==='Tas'&&hh>45){w*=45/hh;hh=45}return{w,h:hh,long:m.long,waist:w*(m.t||.55),hem:hh*(m.hem||1),dx:(.5-m.c)*w}}
+/* Met lange mouwen ernaast is de breedte met mouwen de beste maat. */
+const LONGW=57,LONGHEM=53;
+async function garment(it){const m=await measure(it),f=FIT[it.type];if(it.type==='Bovenstuk'&&m.long){const w=LONGW,hh=Math.min(80,w*m.a);return{w,h:hh,long:true,waist:w*.6,hem:hh*(m.hem||1),dx:(.5-m.c)*w}}let w=f?f[0]/(m.t||f[3]):WIDE[it.type],hh=w*m.a;if(f){const k=Math.min(f[2],Math.max(f[1],hh))/hh;w*=k;hh*=k}if(it.type==='Accessoire'&&hh>28){w*=28/hh;hh=28}if(it.type==='Tas'&&hh>45){w*=45/hh;hh=45}return{w,h:hh,long:m.long,waist:w*(m.t||.55),hem:hh*(m.hem||1),dx:(.5-m.c)*w}}
 async function bodyOf(ph){if(ph.body)return ph.body;try{const c=await fileCanvas(ph.img,900),b=clean(await mask(c)),[x1,y1,x2,y2]=b.box;if(b.part<.03||y2-y1<.4)return null;let s=0,n=0;for(let y=Math.floor((y1+(y2-y1)*.2)*N);y<(y1+(y2-y1)*.5)*N;y++)for(let x=0;x<N;x++)if(b.m[y*N+x]>.5){s+=x;n++}
     const body={x:n?s/n/N:(x1+x2)/2,y:y1,h:y2-y1,r:c.height/c.width};const cur=S.photos.find(p=>p.id===ph.id);if(cur){cur.body=body;await save('photos',cur)}return body}catch(e){console.warn(e);return null}}
 /* Legt alles wat niet met de hand is verschoven op zijn plek. Maten in cm, 0 = schouders. */
@@ -50,7 +69,7 @@ async function arrange(layers,photoId){const L=[];for(const l of layers){const i
   // Jasje: open gedragen, om het bovenstuk of de jurk heen
   const jas=get('Jas'),base=get('Bovenstuk')||get('Jurk');for(const o of L)if(!o.l.man){delete o.l.un;delete o.l.op}
   if(jas&&base&&jas.it.cutout&&base.it.cutout&&!jas.l.man&&!base.l.man){const i=openJacket((await model(jas.it)).img);jas.l.op=1;jas.w=57;jas.h=Math.min(112,jas.w*i.height/i.width);jas.w=jas.h*i.width/i.height;jas.dx=0;jas.hem=jas.h;base.l.un=[.5-base.dx/base.w,Math.min(.5,jas.w*.2/base.w),base.it.type==='Jurk'?Math.min(1,46/base.h):1,base.long?Math.min(1,base.hem/base.h):1].map(x=>+x.toFixed(4))}
-  let hem=0,acc=0;for(const o of L){const t=o.it.type;if(t==='Bovenstuk'||t==='Jurk')o.y=0;else if(t==='Jas'){o.y=o.l.op?-1.5:-3;if(!ph&&top&&!o.l.op)o.x=-(top.w+o.w)/2+24}else if(t==='Onderstuk')o.y=top&&top.it.type==='Bovenstuk'?top.tk?WAIST:top.hem<WAIST+3?top.hem-3:Math.max(WAIST,top.hem-o.h*.35):ph?WAIST-2:0;else continue;hem=Math.max(hem,o.y+o.h)}
+  let hem=0,acc=0;for(const o of L){const t=o.it.type;if(t==='Bovenstuk'||t==='Jurk')o.y=0;else if(t==='Jas'){o.y=o.l.op?-1.5:-3;if(!ph&&top&&!o.l.op)o.x=-(top.w+o.w)/2+24}else if(t==='Onderstuk')o.y=top&&top.it.type==='Bovenstuk'?top.tk?WAIST:top.hem<WAIST+3?top.hem-3:Math.max(WAIST,top.hem-o.h*(o.long||top.long?.2:.35)):ph?WAIST-2:0;else continue;hem=Math.max(hem,o.y+o.h)}
   for(const o of L){const t=o.it.type;if(t==='Schoenen'){o.y=feet?feet-o.h+2:hem+2}else if(t==='Tas'){o.y=42;o.x=ph?33:Math.max(38,...L.filter(p=>['Onderstuk','Jurk','Jas'].includes(p.it.type)).map(p=>p.w/2+8))}else if(t==='Accessoire'){o.y=acc?4:-o.h-2;o.x=acc?(acc%2?-44:44):0;acc++}}
   if(!ph&&L.length){const y1=Math.min(...L.map(o=>o.y)),y2=Math.max(...L.map(o=>o.y+o.h)),x1=Math.min(...L.map(o=>(o.x||0)+o.dx-o.w/2)),x2=Math.max(...L.map(o=>(o.x||0)+o.dx+o.w/2));u=Math.min(.0105,4/3*.92/(y2-y1),.94/(x2-x1));ox=.5-(x1+x2)/2*u;oy=(4/3-(y2-y1)*u)/2-y1*u}
   // op haar foto: een kort rokje of short dat onder het bovenstuk verdwijnt, komt eroverheen (ingestopt)

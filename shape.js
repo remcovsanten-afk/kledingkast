@@ -1,7 +1,7 @@
 'use strict';
 /* Zet een plat gefotografeerd, uitgeknipt kledingstuk 'in model': recht en hangend, met zacht licht.
    Het resultaat wordt niet opgeslagen; de foto in de kast blijft zoals hij is. */
-const SHAPE=6,looks=new WeakMap;
+const SHAPE=7,looks=new WeakMap;
 const lookUrl=it=>looks.get(it.img)?.url||url(it.img);
 const smooth=(a,r)=>{const o=new Float32Array(a.length);for(let k=0;k<2;k++){for(let i=0;i<a.length;i++){let s=0,n=0;for(let j=Math.max(0,i-r);j<=Math.min(a.length-1,i+r);j++){s+=a[j];n++}o[i]=s/n}a=o.slice()}return a};
 const lerp=(a,b,t)=>a+(b-a)*Math.min(1,Math.max(0,t));
@@ -49,7 +49,7 @@ const busy=new WeakMap;
 function model(it){const c=looks.get(it.img);if(c&&c.type===it.type)return Promise.resolve(c);const b=busy.get(it.img);if(b&&b.type===it.type)return b.p;const p=makeModel(it).finally(()=>{if(busy.get(it.img)?.p===p)busy.delete(it.img)});busy.set(it.img,{type:it.type,p});return p}
 async function makeModel(it){const sig=[SHAPE,it.type,it.img.size,it.img.type,it._p||''].join('|');if(it.cutout)try{const r=await lookDb(o=>o.get(it.id),'readonly');if(r&&r.sig===sig){const u=URL.createObjectURL(r.img),o={type:it.type,url:u,img:await loadImg(u)};looks.set(it.img,o);return o}}catch(e){console.warn(e)}
   let o={type:it.type,url:url(it.img),img:await loadImg(url(it.img))};
-  if(it.cutout)try{let c=trim(await fileCanvas(it.img,800));if(c){if(it.type==='Onderstuk')c=rotate(c,tilt(c));if(FIT[it.type])c=warp(c,it.type);light(c);const b=await cutBlob(c);o={type:it.type,url:URL.createObjectURL(b),img:c};lookDb(s=>s.put({id:it.id,sig,img:b})).catch(()=>{})}}catch(e){console.warn(e)}
+  if(it.cutout)try{let c=trim(await fileCanvas(it.img,800));if(c){if(it.type==='Onderstuk')c=rotate(c,tilt(c));if(FIT[it.type])c=warp(c,it.type);if(it.type==='Bovenstuk'){const q=gauge(c,it),v=q.long?Math.max(.78,Math.min(1,LONGHEM/(LONGW*q.a*q.hem))):1;if(v<.98){const s=h('canvas',{width:c.width,height:Math.round(c.height*v)}),g=s.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(c,0,0,s.width,s.height);c=s}}light(c);const b=await cutBlob(c);o={type:it.type,url:URL.createObjectURL(b),img:c};lookDb(s=>s.put({id:it.id,sig,img:b})).catch(()=>{})}}catch(e){console.warn(e)}
   looks.set(it.img,o);return o}
 /* Beeld van een laag: gewoon, of ingestopt als l.tk = [taille, onderkant, breedte van de band], als deel van hoogte en breedte. */
 const tucks=new WeakMap;
