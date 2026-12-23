@@ -1,7 +1,7 @@
 'use strict';
-/* Zet een plat gefotografeerd, uitgeknipt kledingstuk 'in model': recht, hangend en met volume.
+/* Zet een plat gefotografeerd, uitgeknipt kledingstuk 'in model': recht en hangend, met zacht licht.
    Het resultaat wordt niet opgeslagen; de foto in de kast blijft zoals hij is. */
-const SHAPE=4,looks=new WeakMap;
+const SHAPE=5,looks=new WeakMap;
 const lookUrl=it=>looks.get(it.img)?.url||url(it.img);
 const smooth=(a,r)=>{const o=new Float32Array(a.length);for(let k=0;k<2;k++){for(let i=0;i<a.length;i++){let s=0,n=0;for(let j=Math.max(0,i-r);j<=Math.min(a.length-1,i+r);j++){s+=a[j];n++}o[i]=s/n}a=o.slice()}return a};
 const lerp=(a,b,t)=>a+(b-a)*Math.min(1,Math.max(0,t));
@@ -27,21 +27,22 @@ function warp(src,type){const im=pixels(src),{width:w,height:H,data:d}=im,p=prof
   else{let sx=0,n=0;for(let y=H*.45|0;y<H*.9;y++){sx+=(L[y]+Q[y])/2;n++}const c=sx/n,sl=type==='Bovenstuk'&&(Q[H*.75|0]-L[H*.75|0])<Math.max(...Q)-Math.min(...L)-w*.08||type==='Bovenstuk'&&H>w*.95&&Q[H*.3|0]-L[H*.3|0]>w*.8;
     for(let y=0;y<H;y++){C[y]=GL[y]=GR[y]=c;T[y]=Math.max(c,w-c);G[y]=0;const v=y/H;if(sl&&type==='Bovenstuk')T[y]*=1-.075*Math.exp(-Math.pow((v-.74)/.17,2))}
     for(let y=0;y<H;y++)L[y]=c-Math.max(c,w-c),Q[y]=c+Math.max(c,w-c)}
-  const mx=Math.ceil(Math.max(...T)*1.03),W2=mx*2,k=Math.round((type==='Onderstuk'?T[Math.min(H-1,Math.round(H*.1))]:w*.42)*.085),o=h('canvas',{width:W2,height:H+k}),og=o.getContext('2d',{willReadFrequently:true}),oi=og.createImageData(W2,H+k),D=oi.data,kw=type==='Onderstuk'?0:w*.42;
+  const mx=Math.ceil(Math.max(...T)*1.03),W2=mx*2,k=Math.round((type==='Onderstuk'?T[Math.min(H-1,Math.round(H*.1))]:w*.42)*.05),o=h('canvas',{width:W2,height:H+k}),og=o.getContext('2d',{willReadFrequently:true}),oi=og.createImageData(W2,H+k),D=oi.data,kw=type==='Onderstuk'?0:w*.42;
   for(let y=0;y<H+k;y++)for(let x=0;x<W2;x++){const X=x+.5-mx,ax=Math.abs(X);let yr=Math.min(H-1,Math.max(0,y-(k>>1)));const dn=lean&&yr>p.yc?lean*Math.min(ax,T[yr])*Math.min(1,(yr-p.yc)/((H-p.yc)*.8)):0;const u=Math.min(1,ax/(kw||T[yr]||1)),sy=y-dn-k*(1-u*u)*(type==='Onderstuk'?Math.max(p.yc>0?0:.12,1-yr/(p.yc>0?Math.min(p.yc,H*.6):H*.8)):1);if(sy<0||sy>H-1)continue;const Y=sy|0;const g=G[Y];if(ax<g*.98)continue;
     const t=(ax-g)/Math.max(1,T[Y]-g);if(t>1.06)continue;const sx=X<0?GL[Y]-t*(GL[Y]-L[Y]):GR[Y]+t*(Q[Y]-GR[Y]);if(sx<0||sx>w-1)continue;const x0=sx|0,x1=Math.min(w-1,x0+1),y1=Math.min(H-1,Y+1),fx=sx-x0,fy=sy-Y,a=(Y*w+x0)*4,b=(Y*w+x1)*4,c=(y1*w+x0)*4,e=(y1*w+x1)*4,A=(1-fx)*(1-fy)*d[a+3],B=fx*(1-fy)*d[b+3],E=(1-fx)*fy*d[c+3],F=fx*fy*d[e+3],s=A+B+E+F;if(s<2)continue;const i=(y*W2+x)*4;for(let q=0;q<3;q++)D[i+q]=(A*d[a+q]+B*d[b+q]+E*d[c+q]+F*d[e+q])/s;D[i+3]=s}
   og.putImageData(oi,0,0);return trim(o)||src}
-/* Volume: de vorm wordt als een kussentje opgeblazen en van linksboven belicht. */
-function light(c){const w=c.width,H=c.height,gw=Math.min(130,w),k=gw/w,gh=Math.max(8,Math.round(H*k)),pw=gw+2,ph=gh+2,s=h('canvas',{width:gw,height:gh});s.getContext('2d').drawImage(c,0,0,gw,gh);const a=pixels(s).data,M=new Uint8Array(pw*ph),U=new Float32Array(pw*ph);
-  for(let y=0;y<gh;y++)for(let x=0;x<gw;x++)M[(y+1)*pw+x+1]=a[(y*gw+x)*4+3]>110?1:0;
-  for(let n=0;n<130;n++)for(let q=0;q<2;q++)for(let y=1;y<=gh;y++)for(let x=1+((y+q)&1);x<=gw;x+=2){const i=y*pw+x;if(M[i])U[i]+=1.9*((U[i-1]+U[i+1]+U[i-pw]+U[i+pw]+1)/4-U[i])}
-  const Z=new Float32Array(pw*ph);for(let i=0;i<Z.length;i++)Z[i]=Math.sqrt(Math.max(0,U[i]))*1.15;
-  const t=h('canvas',{width:gw,height:gh}),tg=t.getContext('2d'),ti=tg.createImageData(gw,gh),l=[-.36,-.34,.87];
-  for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){const i=(y+1)*pw+x+1;let hx=0,hy=0;if(M[i]){hx=(Z[i+1]-Z[i-1])/2;hy=(Z[i+pw]-Z[i-pw])/2*.55}const n=Math.hypot(hx,hy,1),v=(-hx*l[0]-hy*l[1]+l[2])/n/l[2],f=M[i]?Math.min(1.1,Math.max(.5,.42+.6*v)):.62;const j=(y*gw+x)*4;ti.data[j]=ti.data[j+1]=ti.data[j+2]=f*200;ti.data[j+3]=255}
+/* Licht: stof hangt vrij vlak. Alleen de zijkanten draaien zacht van het licht weg; de diepte komt uit de echte plooien op de foto. */
+function light(c){const w=c.width,H=c.height,gw=Math.min(130,w),gh=Math.max(8,Math.round(H*gw/w)),s=h('canvas',{width:gw,height:gh});s.getContext('2d').drawImage(c,0,0,gw,gh);const a=pixels(s).data;let V=new Float32Array(gw*gh).fill(-1);
+  for(let y=0;y<gh;y++)for(let x=0;x<gw;){if(a[(y*gw+x)*4+3]<=110){x++;continue}let e=x;while(e<gw&&a[(y*gw+e)*4+3]>110)e++;const n=e-x,k=Math.min(1,n/(gw*.3));for(let q=x;q<e;q++){const u=(q+.5-x)/n*2-1;V[y*gw+q]=1-k*(.09*Math.abs(u)**3+.025*u)}x=e}
+  // uitsmeren, vooral van boven naar beneden, zodat er geen strepen of harde randen ontstaan
+  for(const[rx,ry]of[[2,6],[2,6],[1,4]]){const o=new Float32Array(V);for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){let m=0,n=0;for(let v=-ry;v<=ry;v++)for(let u=-rx;u<=rx;u++){const X=x+u,Y=y+v;if(X<0||Y<0||X>=gw||Y>=gh)continue;const z=V[Y*gw+X];if(z>=0){m+=z;n++}}if(n)o[y*gw+x]=m/n}V=o}
+  const t=h('canvas',{width:gw,height:gh}),tg=t.getContext('2d'),ti=tg.createImageData(gw,gh);for(let i=0;i<V.length;i++){ti.data[i*4]=ti.data[i*4+1]=ti.data[i*4+2]=(V[i]<0?.93:V[i])*200;ti.data[i*4+3]=255}
   tg.putImageData(ti,0,0);const f=h('canvas',{width:w,height:H}),fg=f.getContext('2d',{willReadFrequently:true});fg.imageSmoothingQuality='high';fg.drawImage(t,0,0,w,H);const F=fg.getImageData(0,0,w,H).data,g=c.getContext('2d',{willReadFrequently:true}),im=g.getImageData(0,0,w,H),d=im.data;
+  // vage versie van de foto: het verschil daarmee zijn plooien en structuur, die mogen iets duidelijker
+  const sw=Math.max(8,w/22|0),b=h('canvas',{width:sw,height:Math.max(8,Math.round(H*sw/w))}),bg=b.getContext('2d');bg.imageSmoothingQuality='high';bg.drawImage(c,0,0,b.width,b.height);fg.clearRect(0,0,w,H);fg.drawImage(b,0,0,w,H);const Q=fg.getImageData(0,0,w,H).data,lum=(p,i)=>p[i]*.3+p[i+1]*.59+p[i+2]*.11;
   // lichte stoffen zijn vaak te donker gefotografeerd
   const hist=new Uint32Array(256);let n=0;for(let i=0;i<d.length;i+=16)if(d[i+3]>200){hist[(d[i]*.3+d[i+1]*.59+d[i+2]*.11)|0]++;n++}const pc=p=>{let s=0;for(let i=0;i<256;i++){s+=hist[i];if(s>=n*p)return i}return 255};const gain=pc(.5)>120?Math.min(1.24,Math.max(1,238/pc(.96))):1;
-  for(let i=0;i<d.length;i+=4){if(!d[i+3])continue;const m=F[i]/200*gain;d[i]=Math.min(255,d[i]*m);d[i+1]=Math.min(255,d[i+1]*m);d[i+2]=Math.min(255,d[i+2]*m)}g.putImageData(im,0,0);return c}
+  for(let i=0;i<d.length;i+=4){if(!d[i+3])continue;const df=Q[i+3]>200?Math.max(-28,Math.min(28,lum(d,i)-lum(Q,i))):0,m=F[i]/200*gain*(1+df*.22/Math.max(60,lum(d,i)));d[i]=Math.min(255,d[i]*m);d[i+1]=Math.min(255,d[i+1]*m);d[i+2]=Math.min(255,d[i+2]*m)}g.putImageData(im,0,0);return c}
 /* Bewaar de vorm op dit toestel, zodat de kast de volgende keer meteen klaarhangt. */
 let ldb=null;function lookDb(fn,mode='readwrite'){ldb??=new Promise((ok,no)=>{const r=indexedDB.open('kledingkast-vorm',1);r.onupgradeneeded=()=>r.result.createObjectStore('l',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});return ldb.then(d=>new Promise((ok,no)=>{const t=d.transaction('l',mode),q=fn(t.objectStore('l'));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)}))}
 const busy=new WeakMap;
@@ -53,10 +54,10 @@ async function makeModel(it){const sig=[SHAPE,it.type,it.img.size,it.img.type,it
 /* Beeld van een laag: gewoon, of ingestopt als l.tk = [taille, onderkant, breedte van de band], als deel van hoogte en breedte. */
 const tucks=new WeakMap;
 function layerLook(l,it){const m=looks.get(it.img);if(!m||!l.tk)return{url:lookUrl(it),img:m?.img};const key=l.tk.join();let t=tucks.get(m.img);if(!t||t.key!==key){const img=tuckIn(m.img,l.tk);t={key,img,url:img.toDataURL()};tucks.set(m.img,t)}return t}
-function tuckIn(src,[ws,cut,band]){const w=src.naturalWidth||src.width,H=src.naturalHeight||src.height,c0=h('canvas',{width:w,height:H});c0.getContext('2d').drawImage(src,0,0,w,H);const d=pixels(c0).data,y1=Math.round(ws*H),h2=Math.round(cut*H),y0=Math.round(y1*.5),L=new Float32Array(H),R=new Float32Array(H);
+function tuckIn(src,[ws,cut,band]){const w=src.naturalWidth||src.width,H=src.naturalHeight||src.height,c0=h('canvas',{width:w,height:H});c0.getContext('2d').drawImage(src,0,0,w,H);const d=pixels(c0).data,y1=Math.round(ws*H),h2=Math.round(cut*H),y0=Math.round(y1*.42),L=new Float32Array(H),R=new Float32Array(H);
   let a=0,b=w;for(let y=0;y<H;y++){let s=-1,e=-1;for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>110){if(s<0)s=x;e=x+1}if(s>=0){a=s;b=e}L[y]=a;R[y]=b}
   const l=smooth(L,Math.round(H*.02)),r=smooth(R,Math.round(H*.02)),c=h('canvas',{width:w,height:h2}),g=c.getContext('2d',{willReadFrequently:true}),mid=w/2;let n=0,s=0;for(let y=y0;y<y1;y++){s+=(l[y]+r[y])/2;n++}const cx=n?s/n:mid;
-  for(let y=0;y<h2;y++){const t=Math.min(1,Math.max(0,(y-y0)/(y1-y0))),q=t*t*(3-2*t),rw=r[y]-l[y],goal=Math.min(rw,band*w*(y>y1?.8:lerp(1.02,.93,(y-y1*.88)/(y1*.12)))),k=1+(goal/rw-1)*q,m=lerp(0,(l[y]+r[y])/2-cx,q);g.drawImage(c0,0,y,w,1,cx-(cx+m)*k,y,w*k,1)}
+  for(let y=0;y<h2;y++){const t=Math.min(1,Math.max(0,(y-y0)/(y1-y0))),q=t,rw=r[y]-l[y],goal=Math.min(rw*1.03,band*w*(y>y1?.8:.95)),k=1+(goal/rw-1)*q,m=lerp(0,(l[y]+r[y])/2-cx,q);g.drawImage(c0,0,y,w,1,cx-(cx+m)*k,y,w*k,1)}
   // de stof valt iets donkerder waar hij in de band verdwijnt
   g.globalCompositeOperation='source-atop';const f=g.createLinearGradient(0,y1-H*.05,0,y1);f.addColorStop(0,'rgba(25,15,35,0)');f.addColorStop(1,'rgba(60,45,60,.17)');g.fillStyle=f;g.fillRect(0,0,w,h2);return c}
 /* Bestaande setjes één keer in de nieuwe stijl zetten. */
