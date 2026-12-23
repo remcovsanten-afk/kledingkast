@@ -3,6 +3,8 @@ const TYPES=['Bovenstuk','Onderstuk','Jurk','Jas','Schoenen','Tas','Accessoire']
 // startplek op het podium: [x, y, breedte], als deel van het podium
 const POS={Bovenstuk:[.5,.33,.46],Onderstuk:[.5,.62,.42],Jurk:[.5,.48,.52],Jas:[.5,.4,.56],Schoenen:[.5,.91,.26],Tas:[.8,.58,.24],Accessoire:[.5,.13,.2]};
 const Z=['Schoenen','Onderstuk','Bovenstuk','Jurk','Jas','Tas','Accessoire'];
+// wat een nieuw kledingstuk vervangt
+const SWAP={Bovenstuk:['Bovenstuk','Jurk'],Onderstuk:['Onderstuk','Jurk'],Jurk:['Jurk','Bovenstuk','Onderstuk'],Jas:['Jas'],Schoenen:['Schoenen'],Tas:['Tas'],Accessoire:[]};
 const DEFCATS=['Werk','Weekend','Avondje uit','Feest','Vakantie','Sport'];
 const $=s=>document.querySelector(s);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -36,13 +38,6 @@ async function cutBlob(c){const b=await toBlob(c,'image/webp',.9);return b.type=
 function trim(c){const{width:w,height:H}=c,d=c.getContext('2d').getImageData(0,0,w,H).data;let a=w,b=H,x2=-1,y2=-1;
   for(let y=0;y<H;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>20){if(x<a)a=x;if(x>x2)x2=x;if(y<b)b=y;if(y>y2)y2=y}
   if(x2<a||(x2-a)*(y2-b)<400)return null;const o=h('canvas',{width:x2-a+1,height:y2-b+1});o.getContext('2d').drawImage(c,-a,-b);return o}
-/* Loopt vanaf de randen naar binnen zolang de kleur op die van de rand lijkt. */
-function wipe(src,tol){const w=src.width,H=src.height,c=h('canvas',{width:w,height:H}),g=c.getContext('2d');g.drawImage(src,0,0);
-  const im=g.getImageData(0,0,w,H),d=im.data,seed=new Int32Array(w*H).fill(-1),q=new Int32Array(w*H);let n=0,t2=tol*tol*3;
-  const add=(p,s)=>{if(seed[p]>=0)return;const i=p*4,j=s*4;if(d[i+3]>20){const r=d[i]-d[j],e=d[i+1]-d[j+1],b=d[i+2]-d[j+2];if(r*r+e*e+b*b>t2)return}seed[p]=s;q[n++]=p};
-  for(let x=0;x<w;x++){add(x,x);add((H-1)*w+x,(H-1)*w+x)}for(let y=0;y<H;y++){add(y*w,y*w);add(y*w+w-1,y*w+w-1)}
-  for(let k=0;k<n;k++){const p=q[k],s=seed[p],x=p%w;if(x)add(p-1,s);if(x<w-1)add(p+1,s);if(p>=w)add(p-w,s);if(p<w*(H-1))add(p+w,s)}
-  for(let k=0;k<n;k++)d[q[k]*4+3]=0;g.putImageData(im,0,0);return trim(c)}
 function lassoCut(src,pts){const c=h('canvas',{width:src.width,height:src.height}),g=c.getContext('2d');g.beginPath();pts.forEach(p=>g.lineTo(...p));g.closePath();g.clip();g.drawImage(src,0,0);return trim(c)}
 async function renderSet(set,W=900){const H=W*4/3,c=h('canvas',{width:W,height:H}),g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,W,H);
   const ph=S.photos.find(p=>p.id===set.photo);if(ph){const i=await loadImg(url(ph.img)),k=Math.max(W/i.width,H/i.height);g.drawImage(i,(W-i.width*k)/2,(H-i.height*k)/2,i.width*k,i.height*k)}
@@ -63,36 +58,38 @@ const catChips=sel=>{const box=h('div',{className:'chips wrap'});const draw=()=>
 async function addFiles(files){let last='Bovenstuk',ok=0;for(let i=0;i<files.length;i++){let c;try{c=await fileCanvas(files[i],1000)}catch{toast(`${files[i].name} kan niet worden geopend. Bewaar hem als JPG.`);continue}
   const r=await itemForm({type:last},c,files.length>1?`Foto ${i+1} van ${files.length}`:'Nieuw kledingstuk',files.length>1);if(r==='stop')break;if(r!=='skip'){last=r.type;ok++}}
   shut();show('kast');if(ok)toast(ok===1?'1 kledingstuk toegevoegd':`${ok} kledingstukken toegevoegd`)}
-function itemForm(item,base,title,multi){return new Promise(done=>{
-  let cur=base,changed=!item.id,cutout=!!item.cutout,mode='';const cv=h('canvas',{className:'cut'});
+function itemForm(item,base,title,multi,now){return new Promise(done=>{
+  const hasOrig=!item.id||S.photos.some(p=>p.of===item.id)||!item.cutout;let cur=now||base,changed=!item.id,cutout=!!item.cutout,mode='';const cv=h('canvas',{className:'cut'});
   const paint=()=>{cv.width=cur.width;cv.height=cur.height;cv.getContext('2d').drawImage(cur,0,0)};paint();
-  const tol=h('input',{type:'range',min:8,max:90,value:32,'aria-label':'Sterkte'}),tolRow=h('label',{className:'row',hidden:true},h('span',{className:'mute'},'Sterkte'),tol);tol.style.flex='1';
   const tip=h('p',{className:'mute',role:'status'},'Knip het kledingstuk uit, dan past het mooier in een setje.');
-  let before=null;const apply=c=>{if(!c){tip.textContent='Er bleef niets over. Probeer minder sterkte of omcirkel het kledingstuk.';return}cur=c;changed=cutout=true;paint()};
-  const lassoOff=()=>{mode='';cv.classList.remove('lasso')};
-  const bWipe=h('button',{type:'button',onclick:()=>{lassoOff();before=cur;tolRow.hidden=false;tip.textContent='Werkt het best bij een effen achtergrond. Schuif tot het klopt.';apply(wipe(before,+tol.value))}},'Achtergrond weg');
-  tol.oninput=()=>apply(wipe(before,+tol.value));
-  const bLasso=h('button',{type:'button',onclick:()=>{tolRow.hidden=true;mode='lasso';cv.classList.add('lasso');tip.textContent='Teken met je vinger een lijn om het kledingstuk en laat los.'}},'Omcirkelen');
-  const bReset=h('button',{type:'button',onclick:()=>{lassoOff();tolRow.hidden=true;cur=base;cutout=!!item.cutout;changed=!item.id;paint()}},'Herstel');
+  const apply=c=>{if(!c){tip.textContent='Er bleef niets over. Probeer het opnieuw.';return}cur=c;changed=cutout=true;paint()};
+  const lassoOff=()=>{mode='';cv.classList.remove('lasso')};let job=0;
+  const auto=async()=>{lassoOff();const my=++job;cv.classList.add('busy');tip.textContent='Het kledingstuk wordt uitgeknipt';cutProgress=p=>{if(my===job)tip.textContent=p<100?`Eenmalig ophalen: ${p}%`:'Het kledingstuk wordt uitgeknipt'};
+    try{const c=await autoCut(base);if(my!==job)return;if(c){apply(c);tip.textContent='Uitgeknipt. Niet goed? Omcirkel het kledingstuk zelf.'}else tip.textContent='Geen kledingstuk herkend. Kies Omcirkelen en teken er een lijn omheen.'}
+    catch(e){console.warn(e);if(my===job)tip.textContent='Automatisch uitknippen lukt nu niet. Controleer je internet of kies Omcirkelen.'}finally{cutProgress=null;if(my===job)cv.classList.remove('busy')}};
+  const halt=()=>{job++;cv.classList.remove('busy')};
+  const bWipe=h('button',{type:'button',onclick:auto},'Automatisch');
+  const bLasso=h('button',{type:'button',onclick:()=>{halt();mode='lasso';cv.classList.add('lasso');tip.textContent='Teken met je vinger een lijn om het kledingstuk en laat los.'}},'Omcirkelen');
+  const bReset=h('button',{type:'button',onclick:()=>{halt();lassoOff();cur=base;cutout=!!item.cutout&&!hasOrig;changed=true;paint();tip.textContent='Dit is de oorspronkelijke foto.'}},'Hele foto');
   let pts=null;const at=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height]};
   cv.onpointerdown=e=>{if(!mode)return;e.preventDefault();cv.setPointerCapture(e.pointerId);pts=[at(e)]};
   cv.onpointermove=e=>{if(!pts)return;const p=at(e),g=cv.getContext('2d'),q=pts[pts.length-1];g.strokeStyle='#5B2A6E';g.lineWidth=cv.width/110;g.lineCap='round';g.beginPath();g.moveTo(...q);g.lineTo(...p);g.stroke();pts.push(p)};
-  cv.onpointerup=()=>{if(!pts)return;const p=pts;pts=null;const c=p.length>5?lassoCut(cur,p):null;paint();if(c){lassoOff();tip.textContent='Uitgeknipt. Niet goed? Tik op Herstel.'}apply(c)};
+  cv.onpointerup=()=>{if(!pts)return;const p=pts;pts=null;const c=p.length>5?lassoCut(cur,p):null;paint();if(c){lassoOff();tip.textContent='Uitgeknipt. Niet goed? Tik op Hele foto en probeer het opnieuw.'}apply(c)};
   cv.onpointercancel=()=>{pts=null;paint()};
   const type=h('select',{},TYPES.map(t=>h('option',{value:t,selected:t===item.type},t))),name=h('input',{value:item.name||'',placeholder:'Bijvoorbeeld: zwarte blazer',maxLength:60}),
    link=h('input',{type:'url',value:item.link||'',placeholder:'https://'}),wish=h('input',{type:'checkbox',checked:!!item.wish});
-  const fin=v=>{delete dlg.dataset.lock;onClose=null;done(v)};dlg.dataset.lock=1;onClose=()=>{delete dlg.dataset.lock;done('stop')};
-  sheet(h('h2',{},title),cv,tip,h('div',{className:'row'},bWipe,bLasso,bReset),tolRow,
+  const fin=v=>{halt();delete dlg.dataset.lock;onClose=null;done(v)};dlg.dataset.lock=1;onClose=()=>{halt();delete dlg.dataset.lock;done('stop')};if(!item.id)auto();
+  sheet(h('h2',{},title),cv,tip,h('div',{className:'row'},bWipe,bLasso,bReset),
    h('label',{className:'f'},'Soort',type),h('label',{className:'f'},'Naam (mag leeg)',name),h('label',{className:'c'},wish,'Heeft ze nog niet: op de verlanglijst'),h('label',{className:'f'},'Link naar de winkel (mag leeg)',link),
    h('div',{className:'row between foot'},h('button',{type:'button',onclick:()=>fin('stop')},multi?'Stoppen':'Annuleren'),multi&&h('button',{type:'button',onclick:()=>fin('skip')},'Overslaan'),
     h('button',{type:'button',className:'primary',onclick:guard(async e=>{let l=link.value.trim();if(l&&!/^https?:\/\//i.test(l))l='https://'+l;if(l){try{new URL(l)}catch{toast('Deze link klopt niet.');return}}
-     e.target.disabled=true;try{const it={...item,id:item.id||uid(),at:item.at||Date.now(),type:type.value,name:name.value.trim(),link:l,wish:wish.checked,cutout,img:changed?await(cutout?cutBlob(cur):toBlob(cur)):item.img};await save('items',it);fin(it)}finally{e.target.disabled=false}})},'Bewaren')))})}
+     e.target.disabled=true;halt();try{const it={...item,id:item.id||uid(),at:item.at||Date.now(),type:type.value,name:name.value.trim(),link:l,wish:wish.checked,cutout,cutTry:cutout?0:1,img:changed?await(cutout?cutBlob(cur):toBlob(cur)):item.img};if(cutout&&changed&&hasOrig)await keepOrig(it.id,await toBlob(base));await save('items',it);fin(it)}finally{e.target.disabled=false}})},'Bewaren')))})}
 async function openItem(it){sheet(h('img',{className:'big',src:url(it.img),alt:it.name||it.type}),h('h2',{},it.name||it.type),h('p',{className:'mute'},it.type+(it.wish?', op de verlanglijst':'')),
   it.link&&h('p',{},h('a',{href:it.link,target:'_blank',rel:'noopener'},'Bekijk in de winkel')),
-  h('div',{className:'row'},h('button',{className:'primary',onclick:()=>{shut();addLayer(it);show('maken')}},'Gebruik in setje'),
-   h('button',{onclick:guard(async()=>{const c=await fileCanvas(it.img,1000);await itemForm(it,c,'Aanpassen');shut();show('kast')})},'Aanpassen'),
+  h('div',{className:'row'},h('button',{className:'primary',onclick:()=>{shut();if(W.photo===undefined)W.photo=S.me;addLayer(it);show('maken')}},'Gebruik in setje'),
+   h('button',{onclick:guard(async()=>{const o=S.photos.find(p=>p.of===it.id),c=await fileCanvas(it.img,1000);await itemForm(it,o?await fileCanvas(o.img,1000):c,'Aanpassen',false,c);shut();show('kast')})},'Aanpassen'),
    h('button',{className:'danger',onclick:guard(async()=>{const n=S.sets.filter(s=>s.layers.some(l=>l.item===it.id)).length;if(!confirm(n?`Dit zit in ${n} setje(s) en verdwijnt daar ook uit. Verwijderen?`:'Dit kledingstuk verwijderen?'))return;
-    await remove('items',it.id);W.layers=W.layers.filter(l=>l.item!==it.id);for(const s of S.sets.filter(s=>s.layers.some(l=>l.item===it.id))){s.layers=s.layers.filter(l=>l.item!==it.id);s.thumb=await renderSet(s);await save('sets',s)}shut();show('kast')})},'Verwijderen')))}
+    await remove('items',it.id);for(const o of S.photos.filter(p=>p.of===it.id))await remove('photos',o.id);W.layers=W.layers.filter(l=>l.item!==it.id);for(const s of S.sets.filter(s=>s.layers.some(l=>l.item===it.id))){s.layers=s.layers.filter(l=>l.item!==it.id);s.thumb=await renderSet(s);await save('sets',s)}shut();show('kast')})},'Verwijderen')))}
 
 /* ---------- schermen ---------- */
 let tab='kast',onlyWish=false,setCat='';
@@ -101,13 +98,13 @@ const chip=(t,on,fn)=>h('button',{className:'chip','aria-pressed':on,onclick:fn}
 const addPick=()=>pick(guard(addFiles),{multiple:true});
 const addBtn=()=>h('button',{className:'primary',onclick:addPick},ico('plus'),'Foto\'s toevoegen'),fab=()=>h('button',{className:'fab','aria-label':'Foto\'s toevoegen',onclick:addPick},ico('plus'));
 function vKast(){if(!S.items.length)return[h('div',{className:'empty'},ico('hanger'),h('h2',{},'De kast is nog leeg'),h('p',{},'Kies foto\'s van kleding. Je mag er meerdere tegelijk kiezen en loopt ze daarna één voor één langs.'),h('div',{className:'row'},addBtn(),h('button',{onclick:doImport},'Kast openen uit bestand')))];
-  const L=S.items.filter(i=>!onlyWish||i.wish);return[h('div',{className:'chips'},chip('Alles',!onlyWish,()=>{onlyWish=false;show()}),chip('Verlanglijst',onlyWish,()=>{onlyWish=true;show()})),fab(),
+  const L=S.items.filter(i=>!onlyWish||i.wish);return[h('div',{className:'chips'},chip('Alles',!onlyWish,()=>{onlyWish=false;show()}),chip('Verlanglijst',onlyWish,()=>{onlyWish=true;show()})),fab(),uncut().length&&h('div',{className:'note'},h('div',{},h('h3',{},`${uncut().length} ${uncut().length===1?'foto is':'foto\'s zijn'} nog niet uitgeknipt`),h('p',{className:'mute'},'Zonder achtergrond sluiten setjes mooi aan.')),h('button',{className:'primary',onclick:guard(cutAll)},ico('magic'),'Alles uitknippen')),
   !L.length&&h('div',{className:'empty'},h('p',{},'Nog niets op de verlanglijst. Voeg een foto of schermafbeelding uit een webshop toe en vink de verlanglijst aan.')),
   TYPES.map(t=>{const l=L.filter(i=>i.type===t);return l.length&&h('section',{className:'rail'},h('h3',{},t,h('span',{className:'mute'},l.length)),h('div',{className:'hang'},l.map(i=>card(i,openItem))))}).filter(Boolean)].filter(Boolean)}
 
 const W={id:null,layers:[],photo:undefined,sel:-1,type:'',name:'',cats:[]};
 const reset=()=>Object.assign(W,{id:null,layers:[],photo:S.me,sel:-1,name:'',cats:[]});
-function addLayer(it){const p=POS[it.type],l={item:it.id,x:p[0],y:p[1],w:p[2],r:0},rank=x=>Z.indexOf(S.items.find(i=>i.id===x.item).type);let i=W.layers.findIndex(x=>rank(x)>Z.indexOf(it.type));if(i<0)i=W.layers.length;W.layers.splice(i,0,l);W.sel=i}
+function addLayer(it){W.layers=W.layers.filter(l=>l.item!==it.id&&!SWAP[it.type].includes(S.items.find(i=>i.id===l.item)?.type));const p=POS[it.type],l={item:it.id,x:p[0],y:p[1],w:p[2],r:0},rank=x=>Z.indexOf(S.items.find(i=>i.id===x.item).type);let i=W.layers.findIndex(x=>rank(x)>Z.indexOf(it.type));if(i<0)i=W.layers.length;W.layers.splice(i,0,l);W.sel=-1}
 function surprise(){const own=S.items,r=t=>{const l=own.filter(i=>i.type===t);return l[Math.random()*l.length|0]};const dress=r('Jurk'),top=r('Bovenstuk'),bot=r('Onderstuk');
   const useDress=dress&&(!(top&&bot)||Math.random()<.35);W.layers=[];[...(useDress?[dress]:[top,bot]),r('Schoenen'),Math.random()<.5&&r('Tas'),Math.random()<.3&&r('Jas')].filter(Boolean).forEach(addLayer);W.sel=-1}
 function vMaken(){W.layers=W.layers.filter(l=>S.items.some(i=>i.id===l.item));if(W.photo===undefined)W.photo=S.me;if(!S.items.length)return[h('div',{className:'empty'},ico('layers'),h('h2',{},'Eerst kleding nodig'),h('p',{},'Voeg een paar kledingstukken toe, daarna maak je hier setjes.'),addBtn())];
@@ -116,21 +113,22 @@ function vMaken(){W.layers=W.layers.filter(l=>S.items.some(i=>i.id===l.item));if
   const sync=()=>{const l=W.layers[W.sel];els.forEach((e,i)=>e.classList.toggle('sel',i===W.sel));size.disabled=rot.disabled=!l;if(l){size.value=l.w*100;rot.value=l.r}tools.hidden=bar.hidden=!l;acts.hidden=!!l};
   const draw=()=>{const ph=S.photos.find(p=>p.id===W.photo);els=W.layers.map(l=>h('img',{className:'l',src:url(S.items.find(i=>i.id===l.item).img),alt:'',draggable:false}));
    stage.replaceChildren(...(ph?[h('img',{className:'me',src:url(ph.img),alt:'Jouw foto'})]:[]),...els,...(els.length?[]:[h('div',{className:'hint'},ph?'':'Tik hieronder op kleding om te beginnen')]));els.forEach((_,i)=>place(i));sync()};
+  const fit=async()=>{const L=W.layers;draw();try{await arrange(L,W.photo)}catch(e){console.warn(e)}if(L===W.layers&&stage.isConnected)draw()};
   const move=d=>{const j=W.sel+d;if(j<0||j>=W.layers.length)return;const[l]=W.layers.splice(W.sel,1);W.layers.splice(j,0,l);W.sel=j;draw()};
-  size.oninput=()=>{W.layers[W.sel].w=size.value/100;place(W.sel)};rot.oninput=()=>{W.layers[W.sel].r=Math.abs(rot.value)<4?0:+rot.value;place(W.sel)};
+  size.oninput=()=>{W.layers[W.sel].w=size.value/100;W.layers[W.sel].man=1;place(W.sel)};rot.oninput=()=>{W.layers[W.sel].r=Math.abs(rot.value)<4?0:+rot.value;W.layers[W.sel].man=1;place(W.sel)};
   // slepen met één vinger, vergroten en draaien met twee
   const P=new Map;let st=null;const start=()=>{const l=W.layers[W.sel];if(!l||!P.size){st=null;return}const[a,b]=[...P.values()];st={l,x:l.x,y:l.y,w:l.w,r:l.r,a:{...a},b:b&&{...b}}};
   const geo=(a,b)=>[Math.hypot(b.x-a.x,b.y-a.y),Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI];
   stage.onpointerdown=e=>{e.preventDefault();stage.setPointerCapture(e.pointerId);if(!P.size){W.sel=els.indexOf(e.target);sync()}if(P.size<2)P.set(e.pointerId,{x:e.clientX,y:e.clientY});start()};
   stage.onpointermove=e=>{if(!P.has(e.pointerId))return;P.set(e.pointerId,{x:e.clientX,y:e.clientY});if(!st)return;const R=stage.getBoundingClientRect(),[a,b]=[...P.values()],c=b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2}:a,c0=st.b?{x:(st.a.x+st.b.x)/2,y:(st.a.y+st.b.y)/2}:st.a;
-   st.l.x=Math.min(1,Math.max(0,st.x+(c.x-c0.x)/R.width));st.l.y=Math.min(1,Math.max(0,st.y+(c.y-c0.y)/R.height));
+   if(!st.l.man&&!b&&Math.hypot(a.x-st.a.x,a.y-st.a.y)<4)return;st.l.man=1;st.l.x=Math.min(1,Math.max(0,st.x+(c.x-c0.x)/R.width));st.l.y=Math.min(1,Math.max(0,st.y+(c.y-c0.y)/R.height));
    if(b&&st.b){const[d,g]=geo(a,b),[d0,g0]=geo(st.a,st.b);st.l.w=Math.min(1.3,Math.max(.08,st.w*d/Math.max(d0,1)));st.l.r=((st.r+g-g0+540)%360+360)%360-180}place(W.sel);sync()};
   stage.onpointerup=stage.onpointercancel=e=>{P.delete(e.pointerId);start()};
   bar.append(h('button',{onclick:()=>move(1)},ico('up'),'Naar voren'),h('button',{onclick:()=>move(-1)},ico('down'),'Naar achter'),h('button',{onclick:()=>{W.layers.splice(W.sel,1);W.sel=-1;draw()}},ico('trash'),'Weghalen'),h('button',{onclick:()=>{W.sel=-1;sync()}},ico('check'),'Klaar'));
-  acts.append(h('button',{className:'lead',onclick:()=>{surprise();draw()}},ico('spark'),'Verras me'),h('button',{onclick:()=>{if(S.me){W.photo=W.photo?null:S.me;draw()}else openMe()}},ico('user'),'Foto aan/uit'),h('button',{onclick:()=>{if(!W.layers.length||confirm('Opnieuw beginnen? Wat je nu hebt neergelegd verdwijnt.')){reset();show()}}},ico('trash'),'Leegmaken'));
+  acts.append(h('button',{className:'lead',onclick:()=>{surprise();fit()}},ico('spark'),'Verras me'),h('button',{onclick:()=>{W.layers.forEach(l=>l.man=0);fit()}},ico('magic'),'Aansluiten'),h('button',{onclick:()=>{if(S.me){W.photo=W.photo?null:S.me;fit()}else openMe()}},ico('user'),'Foto aan/uit'),h('button',{onclick:()=>{if(!W.layers.length||confirm('Opnieuw beginnen? Wat je nu hebt neergelegd verdwijnt.')){reset();show()}}},ico('trash'),'Leegmaken'));
   const railBox=h('div',{className:'hang mini'}),chips=h('div',{className:'chips',style:'padding-bottom:4px'});
-  const rail=()=>{const l=S.items.filter(i=>!W.type||i.type===W.type);railBox.replaceChildren(...l.map(i=>card(i,x=>{addLayer(x);draw()})));chips.replaceChildren(...['',...TYPES.filter(t=>S.items.some(i=>i.type===t))].map(t=>chip(t||'Alles',W.type===t,()=>{W.type=t;rail()})))};
-  rail();draw();return[stage,h('div',{className:'panel'},tools,bar,acts),chips,railBox,h('button',{className:'primary wide',onclick:()=>W.layers.length?saveSet():toast('Leg eerst kleding neer.')},W.id?'Setje bijwerken':'Setje bewaren')]}
+  const rail=()=>{const l=S.items.filter(i=>!W.type||i.type===W.type);railBox.replaceChildren(...l.map(i=>card(i,x=>{addLayer(x);fit()})));chips.replaceChildren(...['',...TYPES.filter(t=>S.items.some(i=>i.type===t))].map(t=>chip(t||'Alles',W.type===t,()=>{W.type=t;rail()})))};
+  rail();W.layers.some(l=>!l.man)&&!W.id?fit():draw();return[stage,h('div',{className:'panel'},tools,bar,acts),chips,railBox,h('button',{className:'primary wide',onclick:()=>W.layers.length?saveSet():toast('Leg eerst kleding neer.')},W.id?'Setje bijwerken':'Setje bewaren')]}
 function saveSet(){const name=h('input',{value:W.name,maxLength:60,placeholder:'Bijvoorbeeld: borrel vrijdag'}),sel=new Set(W.cats);
   sheet(h('h2',{},W.id?'Setje bijwerken':'Setje bewaren'),h('label',{className:'f'},'Naam (mag leeg)',name),h('h3',{},'Categorieën'),catChips(sel),h('div',{className:'row between'},h('button',{onclick:shut},'Annuleren'),h('button',{className:'primary',onclick:guard(async()=>{
    const old=S.sets.find(s=>s.id===W.id),s={id:W.id||uid(),at:old?old.at:Date.now(),name:name.value.trim(),cats:[...sel],photo:W.photo||null,layers:W.layers.map(l=>({...l}))};s.thumb=await renderSet(s);await save('sets',s);reset();shut();setCat='';show('setjes');toast('Setje bewaard')})},'Bewaren')))}
@@ -147,8 +145,8 @@ async function shareFile(f,text){if(navigator.canShare&&navigator.canShare({file
   h('a',{href:url(f),download:f.name}).click();toast('Bestand gedownload')}
 
 /* ---------- eigen foto en reservekopie ---------- */
-function openMe(){const g=h('div',{className:'grid',style:'grid-template-columns:repeat(3,1fr)'},S.photos.map(p=>h('div',{},h('button',{className:'set',style:p.id===S.me?'outline:3px solid var(--plum)':'','aria-label':'Kies deze foto',onclick:guard(async()=>{await setMeta('me',p.id);W.photo=p.id;openMe();show()})},h('img',{src:url(p.img),alt:''})),
-   h('button',{className:'ghost danger',onclick:guard(async()=>{if(!confirm('Deze foto verwijderen? Bewaarde setjes houden hun plaatje.'))return;await remove('photos',p.id);if(S.me===p.id)await setMeta('me',S.photos[0]?.id||null);if(W.photo===p.id)W.photo=S.me;openMe();show()})},'Verwijder'))));
+function openMe(){const g=h('div',{className:'grid',style:'grid-template-columns:repeat(3,1fr)'},S.photos.filter(p=>!p.of).map(p=>h('div',{},h('button',{className:'set',style:p.id===S.me?'outline:3px solid var(--plum)':'','aria-label':'Kies deze foto',onclick:guard(async()=>{await setMeta('me',p.id);W.photo=p.id;openMe();show()})},h('img',{src:url(p.img),alt:''})),
+   h('button',{className:'ghost danger',onclick:guard(async()=>{if(!confirm('Deze foto verwijderen? Bewaarde setjes houden hun plaatje.'))return;await remove('photos',p.id);if(S.me===p.id)await setMeta('me',S.photos.find(x=>!x.of)?.id||null);if(W.photo===p.id)W.photo=S.me;openMe();show()})},'Verwijder'))));
   sheet(h('h2',{},'Mijn foto'),h('p',{className:'mute'},'Kies een foto van top tot teen, recht van voren. '+(CLOUD?'Iedereen met een account voor deze kast kan de foto zien.':'De foto blijft op dit toestel.')),g,
    h('button',{className:'primary',onclick:()=>pick(guard(async f=>{let c;try{c=await fileCanvas(f[0],1400)}catch{toast('Deze foto kan niet worden geopend.');return}const p={id:uid(),at:Date.now(),img:await toBlob(c)};await save('photos',p);await setMeta('me',p.id);W.photo=p.id;openMe();show()}))},'Foto toevoegen'),
    h('h2',{style:'margin-top:28px'},'Kast in een bestand'),h('p',{className:'mute'},(CLOUD?'':'Alles staat alleen op dit toestel. ')+'Bewaar af en toe een kopie, of geef de kast door aan een andere telefoon. Het bestand bevat ook de eigen foto\'s.'),
@@ -173,4 +171,4 @@ let drawn=false;
 function show(t=tab){const same=t===tab;tab=t;$('#title').textContent=T[t];$('#sub').textContent=SUB[t]();const me=S.photos.find(p=>p.id===S.me);$('#btnMe').replaceChildren(me?h('img',{src:url(me.img),alt:''}):ico('user'));if(!same||!drawn){drawn=true;const m=$('#main');m.classList.remove('in');void m.offsetWidth;m.classList.add('in')}$('#main').replaceChildren(...V[t]().flat().filter(Boolean));document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(!same)scrollTo(0,0)}
 document.querySelectorAll('nav button').forEach(b=>{b.prepend(ico(b.dataset.i))});document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));$('#btnMe').onclick=openMe;
 (async()=>{try{db=await openDb();await load();navigator.storage?.persist?.()}catch(e){console.error(e);db=null;toast('Dit is een voorbeeld: hier wordt niets bewaard.')}if(CLOUD&&!sess)loginScreen();else{chrome(true);show();sync()}
-  if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})})();
+  if('serviceWorker'in navigator&&location.protocol==='https:'){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!dlg.open&&!W.layers.length)location.reload()});navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})})).catch(()=>{})}})();

@@ -70,3 +70,5 @@ main.in{animation:in .4s var(--ease)}@keyframes in{from{opacity:0;translate:0 10
 dialog[open]{animation:up .42s var(--ease)}@keyframes up{from{translate:0 60px;opacity:0}}dialog[open]::backdrop{animation:fade .3s}@keyframes fade{from{opacity:0}}
 @media(hover:hover){.set img,.it .ph{transition:translate .3s var(--ease)}.set:hover img,.it:hover .ph{translate:0 -3px}}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.note{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--card);border-radius:24px;padding:18px 20px;box-shadow:var(--sh)}.note p{margin:2px 0 0}
+.cut.busy{opacity:.45}progress{width:100%;height:8px;accent-color:var(--plum)}

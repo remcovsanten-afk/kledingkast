@@ -1,0 +1,2 @@
+silueta.onnx: verkleinde U-2-Net (Apache-2.0, https://github.com/xuebinqin/U-2-Net), verspreid via https://github.com/danielgatis/rembg (MIT).
+ort*: onnxruntime-web 1.31.1 (MIT, https://github.com/microsoft/onnxruntime).

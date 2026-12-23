@@ -1,0 +1,66 @@
+'use strict';
+/* Automatisch uitknippen en setjes laten aansluiten. */
+const N=320;let wk=null,wid=0,cutProgress=null;const wait=new Map;
+/* Voor wit op wit: haal schaduw eruit, versterk het contrast en keer de kleuren om. */
+function boost(px,R=35,hiP=.98){const n=N*N,L=new Float32Array(n);for(let i=0;i<n;i++)L[i]=(px[i*4]+px[i*4+1]+px[i*4+2])/3;const cl=v=>v<0?0:v>=N?N-1:v;
+  for(let k=0;k<3;k++)for(const[a,b]of[[1,N],[N,1]])for(let j=0;j<N;j++){const o=j*b,l=new Float32Array(N);let s=0;for(let x=-R;x<=R;x++)s+=L[o+cl(x)*a];for(let x=0;x<N;x++){l[x]=s/(2*R+1);s+=L[o+cl(x+R+1)*a]-L[o+cl(x-R)*a]}for(let x=0;x<N;x++)L[o+x*a]=l[x]}
+  for(let c=0;c<3;c++){const v=new Float32Array(n);for(let i=0;i<n;i++)v[i]=Math.min(255,px[i*4+c]/Math.max(1,L[i])*150);const s=v.slice().sort(),lo=s[n*.02|0],hi=s[n*hiP|0];for(let i=0;i<n;i++)px[i*4+c]=255-(v[i]-lo)/Math.max(1,hi-lo)*255}return px}
+function mask(c,strong){if(!wk){wk=new Worker('cut-worker.js',{type:'module'});
+    wk.onmessage=({data:d})=>{if(d.progress!=null){cutProgress&&cutProgress(d.progress);return}const w=wait.get(d.id);wait.delete(d.id);d.error?w.no(new Error(d.error)):w.ok(d.m)};
+    wk.onerror=e=>{const l=[...wait.values()];wait.clear();wk=null;l.forEach(w=>w.no(new Error(e.message||'worker')))}}
+  const s=h('canvas',{width:N,height:N}),g=s.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,N,N);g.imageSmoothingQuality='high';g.drawImage(c,0,0,N,N);
+  let px=g.getImageData(0,0,N,N).data;if(strong)px=boost(px);const id=++wid;return new Promise((ok,no)=>{wait.set(id,{ok,no});wk.postMessage({id,px},[px.buffer])})}
+/* Houd het grootste vlak over (en stukken die daar minstens 8% van zijn, zoals een tweede schoen). */
+function clean(m){const L=new Int32Array(N*N),q=new Int32Array(N*N),sz=[0];for(let i=0;i<N*N;i++){if(L[i]||m[i]<.4)continue;const l=sz.length;let a=0,b=0;q[b++]=i;L[i]=l;
+    while(a<b){const p=q[a++],x=p%N;for(const n of[x?p-1:-1,x<N-1?p+1:-1,p-N,p+N])if(n>=0&&n<N*N&&!L[n]&&m[n]>=.4){L[n]=l;q[b++]=n}}sz.push(b)}
+  const mx=Math.max(...sz),keep=sz.map(s=>s>mx*.08);keep[0]=true;let n=0,x1=N,y1=N,x2=-1,y2=-1;for(let i=0;i<N*N;i++){if(!keep[L[i]])m[i]=0;else if(m[i]>=.5){n++;const x=i%N,y=i/N|0;if(x<x1)x1=x;if(x>x2)x2=x;if(y<y1)y1=y;if(y>y2)y2=y}}
+  // vul gaatjes tot 2% van het vlak: dat is bijna altijd stof die op de achtergrond lijkt
+  const V=new Uint8Array(N*N);for(let i=0;i<N*N;i++){if(V[i]||m[i]>=.5)continue;let a=0,b=0,edge=false;q[b++]=i;V[i]=1;while(a<b){const p=q[a++],x=p%N;if(!x||x===N-1||p<N||p>=N*(N-1))edge=true;for(const k of[p-1,p+1,p-N,p+N])if(k>=0&&k<N*N&&Math.abs(k%N-x)<2&&!V[k]&&m[k]<.5){V[k]=1;q[b++]=k}}if(!edge&&b<n*.02)for(let k=0;k<b;k++)m[q[k]]=1}
+  return{m,part:n/(N*N),box:[x1/N,y1/N,(x2+1)/N,(y2+1)/N]}}
+function applyMask(src,m){const w=src.width,H=src.height,a=h('canvas',{width:N,height:N}),ag=a.getContext('2d'),im=ag.createImageData(N,N);for(let i=0;i<N*N;i++)im.data[i*4+3]=m[i]*255;ag.putImageData(im,0,0);
+  const c=h('canvas',{width:w,height:H}),g=c.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(a,0,0,w,H);const A=g.getImageData(0,0,w,H).data;g.clearRect(0,0,w,H);g.drawImage(src,0,0);const o=g.getImageData(0,0,w,H),d=o.data;
+  for(let i=3;i<d.length;i+=4){let t=Math.min(1,Math.max(0,(A[i]/255-.42)/.36));d[i]=d[i]*t*t*(3-2*t)}g.putImageData(o,0,0);return trim(c)}
+/* Eerst grof zoeken, daarna ingezoomd op het kledingstuk voor scherpere randen. Geeft null als er niets is gevonden. */
+async function autoCut(src){let a=clean(await mask(src));if(a.part<.03){const b=clean((await mask(src,true)).map(v=>Math.min(1,v*1.3)));if(b.part>=.06&&b.part<.85)return applyMask(src,b.m)}if(a.part<.015)return null;const[x1,y1,x2,y2]=a.box,mx=(x2-x1)*.08,my=(y2-y1)*.08,X=Math.max(0,x1-mx),Y=Math.max(0,y1-my),W2=Math.min(1,x2+mx)-X,H2=Math.min(1,y2+my)-Y;
+  if(W2*H2<.8){const c=h('canvas',{width:Math.round(W2*src.width),height:Math.round(H2*src.height)});c.getContext('2d').drawImage(src,-X*src.width,-Y*src.height);const b=clean(await mask(c)),r=b.part*W2*H2/a.part;if(r>.75&&r<1.35)return applyMask(c,b.m)}
+  return applyMask(src,a.m)}
+
+/* ---------- maten uit de uitgeknipte vorm ---------- */
+const sizes=new WeakMap;
+async function measure(it){if(sizes.has(it.img))return sizes.get(it.img);const i=await loadImg(url(it.img)),w=120,H=Math.max(8,Math.round(w*i.naturalHeight/i.naturalWidth)),c=h('canvas',{width:w,height:H}),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(i,0,0,w,H);const d=g.getImageData(0,0,w,H).data,on=(x,y)=>d[(y*w+x)*4+3]>110;
+  let n=0,sx=0;for(let y=0;y<H;y++)for(let x=0;x<w;x++)if(on(x,y)){n++;sx+=x}const cx=Math.round(sx/Math.max(1,n));
+  const ext=y=>{let a=-1,b=-1;for(let x=0;x<w;x++)if(on(x,y)){if(a<0)a=x;b=x}return a<0?null:[a,b+1]},run=y=>{if(!on(cx,y))return ext(y);let a=cx,b=cx;while(a>0&&on(a-1,y))a--;while(b<w-1&&on(b+1,y))b++;return[a,b+1]};
+  const med=(f,p,q)=>{const l=[];for(let y=Math.floor(p*H);y<Math.min(H,Math.max(q*H,p*H+1));y++){const r=f(y);r&&l.push(r)}l.sort((a,b)=>a[1]-a[0]-b[1]+b[0]);return l[l.length>>1]};
+  let r=null;const solid=n>w*H*.985;if(!solid&&n)r=it.type==='Onderstuk'?med(ext,.08*w/H,.15*w/H):it.type==='Jurk'?(()=>{let m=null;for(let y=Math.floor(H*.2);y<H*.5;y++){const e=run(y);if(e&&(!m||e[1]-e[0]<m[1]-m[0]))m=e}return m})():med(run,.6,.9);
+  let hem=1,t0=null;if(!solid&&(it.type==='Bovenstuk'||it.type==='Jas')){let y=H-1;while(y>0&&!on(cx,y))y--;hem=(y+1)/H;
+    // mouwen tegen het lijf: dan is de gemeten breedte lijf plus mouwen
+    if(r&&(r[1]-r[0])/w>.78&&(hem<.96||it.type==='Jas'))t0=.62}
+  const o={hem,a:H/w,t:t0||(r?Math.max(.15,(r[1]-r[0])/w):null),c:r?(r[0]+r[1])/2/w:.5};sizes.set(it.img,o);return o}
+/* Doelmaat in centimeters van een plat neergelegd kledingstuk, met grenzen voor de lengte. */
+const FIT={Bovenstuk:[47,36,76,.6],Jas:[54,48,125,.6],Jurk:[37,75,138,.5],Onderstuk:[37,27,106,.55]},WIDE={Schoenen:27,Tas:28,Accessoire:20};
+async function garment(it){const m=await measure(it),f=FIT[it.type];let w=f?f[0]/(m.t||f[3]):WIDE[it.type],hh=w*m.a;if(f){const k=Math.min(f[2],Math.max(f[1],hh))/hh;w*=k;hh*=k}if(it.type==='Accessoire'&&hh>28){w*=28/hh;hh=28}if(it.type==='Tas'&&hh>45){w*=45/hh;hh=45}return{w,h:hh,hem:hh*(m.hem||1),dx:(.5-m.c)*w}}
+async function bodyOf(ph){if(ph.body)return ph.body;try{const c=await fileCanvas(ph.img,900),b=clean(await mask(c)),[x1,y1,x2,y2]=b.box;if(b.part<.03||y2-y1<.4)return null;let s=0,n=0;for(let y=Math.floor((y1+(y2-y1)*.2)*N);y<(y1+(y2-y1)*.5)*N;y++)for(let x=0;x<N;x++)if(b.m[y*N+x]>.5){s+=x;n++}
+    const body={x:n?s/n/N:(x1+x2)/2,y:y1,h:y2-y1,r:c.height/c.width};const cur=S.photos.find(p=>p.id===ph.id);if(cur){cur.body=body;await save('photos',cur)}return body}catch(e){console.warn(e);return null}}
+/* Legt alles wat niet met de hand is verschoven op zijn plek. Maten in cm, 0 = schouders. */
+async function arrange(layers,photoId){const L=[];for(const l of layers){const it=S.items.find(i=>i.id===l.item);if(it)L.push({l,it,...await garment(it)})}
+  const get=t=>L.find(o=>o.it.type===t),top=get('Bovenstuk')||get('Jurk'),ph=S.photos.find(p=>p.id===photoId);let u,ox=.5,oy,feet=null;
+  if(ph){const b=await bodyOf(ph)||{x:.5,y:.06,h:.88,r:4/3},k=Math.max(1,(4/3)/b.r),ih=b.r*k,H=b.h*ih;u=H/168;ox=.5+(b.x-.5)*k;const y0=(4/3-ih)/2+b.y*ih;oy=y0+H*.155;feet=(y0+H-oy)/u}
+  let hem=0,acc=0;for(const o of L){const t=o.it.type;if(t==='Bovenstuk'||t==='Jurk')o.y=0;else if(t==='Jas'){o.y=-3;if(!ph&&top)o.x=-(top.w+o.w)/2+24}else if(t==='Onderstuk')o.y=top&&top.it.type==='Bovenstuk'?(ph?Math.min(41,top.hem-5):top.hem-7):ph?39:0;else continue;hem=Math.max(hem,o.y+o.h)}
+  for(const o of L){const t=o.it.type;if(t==='Schoenen'){o.y=feet?feet-o.h+2:hem+2}else if(t==='Tas'){o.y=42;o.x=ph?33:Math.max(38,...L.filter(p=>p.it.type==='Onderstuk'||p.it.type==='Jurk').map(p=>p.w/2+8))}else if(t==='Accessoire'){o.y=acc?4:-o.h-2;o.x=acc?(acc%2?-44:44):0;acc++}}
+  if(!ph&&L.length){const y1=Math.min(...L.map(o=>o.y)),y2=Math.max(...L.map(o=>o.y+o.h)),x1=Math.min(...L.map(o=>(o.x||0)+o.dx-o.w/2)),x2=Math.max(...L.map(o=>(o.x||0)+o.dx+o.w/2));u=Math.min(.0105,4/3*.92/(y2-y1),.94/(x2-x1));ox=.5-(x1+x2)/2*u;oy=(4/3-(y2-y1)*u)/2-y1*u}
+  // op haar foto: een kort rokje of short dat onder het bovenstuk verdwijnt, komt eroverheen (ingestopt)
+  const bot=get('Onderstuk');if(bot&&top&&top.it.type==='Bovenstuk'){const i=layers.indexOf(bot.l),j=layers.indexOf(top.l),tuck=ph&&bot.y+bot.h*.45<top.hem;if(!bot.l.man&&!top.l.man&&(i>j)!==!!tuck){layers[i]=top.l;layers[j]=bot.l}}
+  for(const o of L)if(!o.l.man)Object.assign(o.l,{x:ox+((o.x||0)+o.dx)*u,y:(oy+(o.y+o.h/2)*u)/(4/3),w:o.w*u,r:0})}
+
+/* ---------- foto's die al in de kast hangen ---------- */
+const uncut=()=>S.items.filter(i=>!i.cutout&&!i.cutTry);
+const keepOrig=async(id,blob)=>{if(!S.photos.some(p=>p.of===id))await save('photos',{id:'o-'+id,of:id,at:0,img:blob})};
+async function cutAll(){const todo=uncut().map(i=>i.id),done=new Set;let stop=false,fail=0,k=0;const t=h('p',{role:'status'}),bar=h('progress',{max:todo.length,value:0});const txt=()=>t.textContent=`Foto ${Math.min(k+1,todo.length)} van ${todo.length}`;
+  dlg.dataset.lock=1;onClose=()=>{stop=true};sheet(h('h2',{},'Kleding uitknippen'),t,bar,h('p',{className:'mute'},'Laat de app open. De eerste keer wordt er ongeveer 60 MB opgehaald, dus gebruik liefst wifi.'),h('button',{onclick:()=>{stop=true;t.textContent='Stopt na deze foto'}},'Stoppen'));
+  cutProgress=p=>{t.textContent=p<100?`Eenmalig ophalen: ${p}%`:'Bijna klaar om te beginnen'};
+  try{for(;k<todo.length&&!stop;k++){const it=S.items.find(i=>i.id===todo[k]);if(!it||it.cutout)continue;if(k)txt();const old=it.img,c=await autoCut(await fileCanvas(old,1000));const cur=S.items.find(i=>i.id===it.id);if(!cur||cur.img!==old)continue;
+      if(c){await keepOrig(it.id,old);await save('items',{...cur,img:await cutBlob(c),cutout:true});done.add(it.id)}else{fail++;await save('items',{...cur,cutTry:1})}bar.value=k+1}
+    t.textContent='Setjes worden bijgewerkt';for(const s of S.sets.filter(s=>s.layers.some(l=>done.has(l.item)))){const n={...s,layers:s.layers.map(l=>({...l,man:0}))};await arrange(n.layers,n.photo);n.thumb=await renderSet(n);await save('sets',n)}
+    if(W.layers.length)await arrange(W.layers,W.photo)}
+  finally{cutProgress=null;delete dlg.dataset.lock;shut();show()}
+  toast(`${done.size} foto${done.size===1?'':"'s"} uitgeknipt`+(fail?`, ${fail} niet gelukt. Open die en kies Omcirkelen.`:''))}
