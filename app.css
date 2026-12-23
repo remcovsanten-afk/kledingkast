@@ -168,3 +168,4 @@ nav:has([data-tab=advies]:not([hidden])) button{flex-direction:column;gap:2px;fo
 @media(prefers-reduced-motion:no-preference){.wait svg{animation:slinger 1.4s ease-in-out infinite alternate}@keyframes slinger{from{rotate:-16deg}to{rotate:16deg}}}
 .hello .chips{margin:0 -20px}.hello .chips .chip{padding:8px 16px;box-shadow:none;background:var(--card);font-weight:600}.hello .chips .chip[aria-pressed=true]{background:var(--ink)}.hello u{text-decoration-color:var(--plum);text-decoration-thickness:2px;text-underline-offset:4px}.hello .mine{background:var(--ink);color:#fff;box-shadow:none;margin-top:6px}.hello .mine svg{color:var(--lime)}.hello .mine span{overflow-wrap:anywhere}
 .card ul{margin:0;padding-left:20px}.card li{margin:6px 0}
+.note .spin{width:26px;height:26px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--plum);animation:spin 1s linear infinite;flex:none}@keyframes spin{to{rotate:1turn}}

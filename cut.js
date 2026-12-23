@@ -54,9 +54,11 @@ function gauge(i,it){if(sizes.has(i))return sizes.get(i);const w=120,H=Math.max(
     if(r&&(r[1]-r[0])/w>.78&&(hem<.96||it.type==='Jas'))t0=.62}
   const o={hem,long:!!t0||hem<.96,a:H/w,t:t0||(r?Math.max(.15,(r[1]-r[0])/w):null),c:r?(r[0]+r[1])/2/w:.5};sizes.set(i,o);return o}
 /* Doelmaat in centimeters van een plat neergelegd kledingstuk, met grenzen voor de lengte. */
-const WAIST=41,FIT={Bovenstuk:[42,36,66,.6],Jas:[54,48,125,.6],Jurk:[37,75,138,.5],Onderstuk:[35,27,104,.55]},WIDE={Schoenen:27,Tas:28,Accessoire:20};
+const WAIST=43,FIT={Bovenstuk:[42,36,66,.6],Jas:[54,48,125,.6],Jurk:[37,75,138,.5],Onderstuk:[35,27,94,.55]},WIDE={Schoenen:27,Tas:28,Accessoire:20};
 /* Met lange mouwen ernaast is de breedte met mouwen de beste maat. */
 const LONGW=57,LONGHEM=53;
+/* Plat gefotografeerde lange broeken lijken in een setje te lang: iets korter oogt zoals gedragen. */
+const LEGS=92;
 async function garment(it){const m=await measure(it),f=FIT[it.type];if(it.type==='Bovenstuk'&&m.long){const w=LONGW,hh=Math.min(80,w*m.a);return{w,h:hh,long:true,waist:w*.6,hem:hh*(m.hem||1),dx:(.5-m.c)*w}}let w=f?f[0]/(m.t||f[3]):WIDE[it.type],hh=w*m.a;if(f){const k=Math.min(f[2],Math.max(f[1],hh))/hh;w*=k;hh*=k}if(it.type==='Accessoire'&&hh>28){w*=28/hh;hh=28}if(it.type==='Tas'&&hh>45){w*=45/hh;hh=45}return{w,h:hh,long:m.long,waist:w*(m.t||.55),hem:hh*(m.hem||1),dx:(.5-m.c)*w}}
 async function bodyOf(ph){if(ph.body)return ph.body;try{const c=await fileCanvas(ph.img,900),b=clean(await mask(c)),[x1,y1,x2,y2]=b.box;if(b.part<.03||y2-y1<.4)return null;let s=0,n=0;for(let y=Math.floor((y1+(y2-y1)*.2)*N);y<(y1+(y2-y1)*.5)*N;y++)for(let x=0;x<N;x++)if(b.m[y*N+x]>.5){s+=x;n++}
     const body={x:n?s/n/N:(x1+x2)/2,y:y1,h:y2-y1,r:c.height/c.width};const cur=S.photos.find(p=>p.id===ph.id);if(cur){cur.body=body;await save('photos',cur)}return body}catch(e){console.warn(e);return null}}
@@ -77,14 +79,34 @@ async function arrange(layers,photoId){const L=[];for(const l of layers){const i
   for(const o of L)if(!o.l.man)Object.assign(o.l,{x:ox+((o.x||0)+o.dx)*u,y:(oy+(o.y+o.h/2)*u)/(4/3),w:o.w*u,r:0})}
 
 /* ---------- foto's die al in de kast hangen ---------- */
-const uncut=()=>S.items.filter(i=>!i.cutout&&!i.cutTry);
+/* whole = zij koos zelf voor de hele foto. cutTry 2 = echt geprobeerd en niets gevonden (1 is van een oude versie en krijgt nog een kans). */
+const uncut=()=>S.items.filter(i=>!i.cutout&&!i.whole&&(i.cutTry||0)<2);
 const keepOrig=async(id,blob)=>{if(!S.photos.some(p=>p.of===id))await save('photos',{id:'o-'+id,of:id,at:0,img:blob})};
-async function cutAll(){const todo=uncut().map(i=>i.id),done=new Set;let stop=false,fail=0,k=0;const t=h('p',{role:'status'}),bar=h('progress',{max:todo.length,value:0});const txt=()=>t.textContent=`Foto ${Math.min(k+1,todo.length)} van ${todo.length}`;
-  dlg.dataset.lock=1;onClose=()=>{stop=true};sheet(h('h2',{},'Kleding uitknippen'),t,bar,h('p',{className:'mute'},'Laat de app open. De eerste keer wordt er ongeveer 60 MB opgehaald, dus gebruik liefst wifi.'),h('button',{onclick:()=>{stop=true;t.textContent='Stopt na deze foto'}},'Stoppen'));
-  cutProgress=p=>{t.textContent=p<100?`Eenmalig ophalen: ${p}%`:'Bijna klaar om te beginnen'};
-  try{for(;k<todo.length&&!stop;k++){const it=S.items.find(i=>i.id===todo[k]);if(!it||it.cutout)continue;if(k)txt();const old=it.img,c=await autoCut(await fileCanvas(old,1000));const cur=S.items.find(i=>i.id===it.id);if(!cur||cur.img!==old)continue;
-      if(c){await keepOrig(it.id,old);await save('items',{...cur,img:await cutBlob(c),cutout:true});done.add(it.id)}else{fail++;await save('items',{...cur,cutTry:1})}bar.value=k+1}
-    t.textContent='Setjes worden bijgewerkt';for(const s of S.sets.filter(s=>s.layers.some(l=>done.has(l.item)))){const n={...s,v:SHAPE,layers:s.layers.map(l=>({...l,man:0}))};await arrange(n.layers,n.photo);n.thumb=await renderSet(n);await save('sets',n)}
-    if(W.layers.length)await arrange(W.layers,W.photo)}
-  finally{cutProgress=null;delete dlg.dataset.lock;shut();show()}
-  toast(`${done.size} foto${done.size===1?'':"'s"} uitgeknipt`+(fail?`, ${fail} niet gelukt. Open die en kies Omcirkelen.`:''))}
+/* Alles wat nog niet is uitgeknipt, wordt vanzelf op de achtergrond afgemaakt. Wacht zolang er een venster open is of iets wordt versleept. */
+const running=new Map;let hanging=false,hangErr=false,hangTxt='';
+const calm=async()=>{while(dlg.open||drag||press)await new Promise(r=>setTimeout(r,250))};
+const say=t=>{hangTxt=t;const e=$('#hang');if(e)e.textContent=t};
+/* Sluit de app twee keer onverwacht tijdens dezelfde foto, sla die foto dan over. */
+const tries=(id,n)=>{try{if(n==null){const[a,b]=(localStorage.getItem('kk-knip')||'').split('|');return a===id?+b:0}n?localStorage.setItem('kk-knip',id+'|'+n):localStorage.removeItem('kk-knip')}catch{}return 0};
+/* Setjes met dit stuk opnieuw laten aansluiten. */
+async function redress(id){for(const s of S.sets.filter(s=>s.id!==W.id&&s.layers.some(l=>l.item===id))){const n={...s,v:SHAPE,layers:s.layers.map(l=>({...l,man:0}))};await arrange(n.layers,n.photo);n.thumb=await renderSet(n);await save('sets',n)}
+  if(W.layers.some(l=>l.item===id)){W.layers.forEach(l=>l.man=0);await arrange(W.layers,W.photo);if(tab==='maken'&&!dlg.open)show()}}
+async function hangUp(){if(hanging||hangErr||!uncut().length)return;hanging=true;let ok=0,bad=0;try{
+  for(let it;(it=uncut()[0]);){await calm();it=S.items.find(i=>i.id===it.id);if(!it||!uncut().includes(it))continue;const old=it.img,n=tries(it.id),l=uncut().length;let c=null;
+    say(l===1?'Nog even, bijna klaar.':`Nog ${l} foto's te gaan.`);if(n<2){tries(it.id,n+1);cutProgress=p=>say(p<100?`Eenmalig ophalen: ${p}%`:'Nog even, bijna klaar.');const r=running.get(it.id);running.delete(it.id);c=await(r||autoCut(await fileCanvas(old,1000)));cutProgress=null}
+    await calm();const cur=S.items.find(i=>i.id===it.id);if(!cur||cur.img!==old||cur.cutout||cur.whole){tries(it.id,0);continue}
+    if(c){await keepOrig(it.id,old);await save('items',{...cur,img:await cutBlob(c),cutout:true,cutTry:0});ok++;
+      await redress(it.id)}
+    else{bad++;await save('items',{...cur,cutTry:2})}
+    tries(it.id,0);if(!dlg.open&&!drag)refresh()}
+  }catch(e){console.warn(e);tries('',0);hangErr=true;setTimeout(()=>{hangErr=false;if(tab==='kast'&&!dlg.open)refresh()},60000)}
+  finally{cutProgress=null;hanging=false;if(!dlg.open&&!drag)refresh()}
+  if(bad)toast(bad===1?'Eén foto lukte niet vanzelf. Open die en kies Aanpassen, dan Omcirkelen.':`${bad} foto's lukten niet vanzelf. Open ze en kies Aanpassen, dan Omcirkelen.`);else if(ok)toast(ok===1?'Hangt netjes in de kast':`${ok} stukken hangen netjes in de kast`)}
+/* Eerder rafelig uitgeknipt (zoals strepen op wit)? Knip één keer opnieuw uit de bewaarde foto en houd alleen een duidelijk gavere vorm. */
+function rag(c){const s=h('canvas',{width:N,height:N}),g=s.getContext('2d',{willReadFrequently:true}),k=.9*N/Math.max(c.width,c.height),w=c.width*k,H=c.height*k;g.drawImage(c,(N-w)/2,(N-H)/2,w,H);const d=g.getImageData(0,0,N,N).data,A=new Uint8Array(N*N);let n=0,m=0;for(let i=0;i<N*N;i++)if(d[i*4+3]>127)n+=A[i]=1;const C=close(A,7);for(let i=0;i<N*N;i++)m+=C[i]-A[i];return m/Math.max(1,n)}
+let mending=false;async function repair(){if(mending||hanging||!db)return;mending=true;let seen=[];try{seen=JSON.parse(localStorage.getItem('kk-gaaf'))||[]}catch{}
+  const mark=id=>{seen.push(id);try{localStorage.setItem('kk-gaaf',JSON.stringify(seen))}catch{}};
+  try{for(const id of S.items.filter(i=>i.cutout&&FIT[i.type]&&!seen.includes(i.id)).map(i=>i.id)){await calm();const it=S.items.find(i=>i.id===id),o=S.photos.find(p=>p.of===id);if(!it?.cutout)continue;const old=rag(await fileCanvas(it.img,600));if(!o||old<.05){mark(id);continue}
+      const c=await autoCut(await fileCanvas(o.img,1000));await calm();const cur=S.items.find(i=>i.id===id);if(!cur||cur.img!==it.img)continue;if(c&&rag(c)<old*.6){await save('items',{...cur,img:await cutBlob(c)});await redress(id);if(!dlg.open&&!drag)refresh()}mark(id)}
+  }catch(e){console.warn(e)}finally{mending=false}}
+const hangNote=()=>{const n=uncut().length;if(!n)return null;setTimeout(hangUp);return h('div',{className:'note'},h('div',{},h('h3',{},n===1?'1 nieuw stuk wordt opgehangen':`${n} stukken worden opgehangen`),h('p',{className:'mute',id:'hang',role:'status'},hangErr?'Dat lukt nu niet. Controleer je internet.':hangTxt)),hangErr?h('button',{className:'primary',onclick:()=>{hangErr=false;show()}},'Opnieuw'):h('i',{className:'spin'}))};
