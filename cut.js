@@ -89,7 +89,7 @@ const say=t=>{hangTxt=t;const e=$('#hang');if(e)e.textContent=t};
 /* Sluit de app twee keer onverwacht tijdens dezelfde foto, sla die foto dan over. */
 const tries=(id,n)=>{try{if(n==null){const[a,b]=(localStorage.getItem('kk-knip')||'').split('|');return a===id?+b:0}n?localStorage.setItem('kk-knip',id+'|'+n):localStorage.removeItem('kk-knip')}catch{}return 0};
 /* Setjes met dit stuk opnieuw laten aansluiten. */
-async function redress(id){for(const s of S.sets.filter(s=>s.id!==W.id&&s.layers.some(l=>l.item===id))){const n={...s,v:SHAPE,layers:s.layers.map(l=>({...l,man:0}))};await arrange(n.layers,n.photo);n.thumb=await renderSet(n);await save('sets',n)}
+async function redress(id){for(const s of S.sets.filter(s=>s.id!==W.id&&s.layers.some(l=>l.item===id))){const n={...s,v:SHAPE,layers:s.layers.map(l=>({...l,man:0}))};await arrange(n.layers,n.photo);n.thumb=await renderSet(n);const now=S.sets.find(x=>x.id===s.id);if(now)await save('sets',{...n,days:now.days})}
   if(W.layers.some(l=>l.item===id)){W.layers.forEach(l=>l.man=0);await arrange(W.layers,W.photo);if(tab==='maken'&&!dlg.open)show()}}
 async function hangUp(){if(hanging||hangErr||!uncut().length)return;hanging=true;let ok=0,bad=0;try{
   for(let it;(it=uncut()[0]);){await calm();it=S.items.find(i=>i.id===it.id);if(!it||!uncut().includes(it))continue;const old=it.img,n=tries(it.id),l=uncut().length;let c=null;
