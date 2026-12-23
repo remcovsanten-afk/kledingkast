@@ -13,16 +13,17 @@ let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on
 
 /* ---------- opslag: IndexedDB op het toestel zelf ---------- */
 const STORES=['items','sets','photos','meta'];let db=null;
-const S={items:[],sets:[],photos:[],cats:DEFCATS.slice(),me:null};
+const S={items:[],sets:[],photos:[],cats:DEFCATS.slice(),me:null,del:{},since:null,metaDirty:new Set};
 const openDb=()=>new Promise((ok,no)=>{const r=indexedDB.open('kledingkast',1);r.onupgradeneeded=()=>STORES.forEach(s=>r.result.createObjectStore(s,{keyPath:'id'}));r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const tx=(s,mode,fn)=>new Promise((ok,no)=>{const t=db.transaction(s,mode),r=fn(t.objectStore(s));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)});
 const put=async(s,v)=>{if(db)await tx(s,'readwrite',o=>o.put(v))};
 const del=async(s,id)=>{if(db)await tx(s,'readwrite',o=>o.delete(id))};
 async function load(){if(!db)return;for(const s of['items','sets','photos'])S[s]=(await tx(s,'readonly',o=>o.getAll())).sort((a,b)=>b.at-a.at);
-  const m=await tx('meta','readonly',o=>o.getAll());for(const x of m){if(x.id==='cats')S.cats=x.v;if(x.id==='me')S.me=x.v}}
-async function save(s,v){await put(s,v);const i=S[s].findIndex(x=>x.id===v.id);i<0?S[s].unshift(v):S[s][i]=v}
-async function remove(s,id){await del(s,id);S[s]=S[s].filter(x=>x.id!==id)}
-const setMeta=(id,v)=>{S[id]=v;return put('meta',{id,v})};
+  const m=await tx('meta','readonly',o=>o.getAll());for(const x of m){if(x.id==='cats')S.cats=x.v;if(x.id==='me')S.me=x.v;if(x.id==='del')S.del=x.v;if(x.id==='since')S.since=x.v;if(x._d)S.metaDirty.add(x.id)}indexPaths()}
+const saveDel=()=>put('meta',{id:'del',v:S.del});
+async function save(s,v){markDirty(s,v);await put(s,v);const i=S[s].findIndex(x=>x.id===v.id);i<0?S[s].unshift(v):S[s][i]=v;later()}
+async function remove(s,id){if(CLOUD){S.del[id]={s,p:S[s].find(x=>x.id===id)?._p};await saveDel()}await del(s,id);S[s]=S[s].filter(x=>x.id!==id);later()}
+const setMeta=async(id,v)=>{S[id]=v;S.metaDirty.add(id);await put('meta',{id,v,_d:1});later()};
 const urls=new WeakMap();const url=b=>{if(!urls.has(b))urls.set(b,URL.createObjectURL(b));return urls.get(b)};
 const guard=fn=>async(...a)=>{try{return await fn(...a)}catch(e){console.error(e);toast(e.name==='QuotaExceededError'?'De opslag van dit toestel is vol. Verwijder foto\'s en probeer opnieuw.':'Dat lukte niet. Probeer het opnieuw.')}};
 
@@ -108,7 +109,7 @@ const reset=()=>Object.assign(W,{id:null,layers:[],photo:S.me,sel:-1,name:'',cat
 function addLayer(it){const p=POS[it.type],l={item:it.id,x:p[0],y:p[1],w:p[2],r:0},rank=x=>Z.indexOf(S.items.find(i=>i.id===x.item).type);let i=W.layers.findIndex(x=>rank(x)>Z.indexOf(it.type));if(i<0)i=W.layers.length;W.layers.splice(i,0,l);W.sel=i}
 function surprise(){const own=S.items,r=t=>{const l=own.filter(i=>i.type===t);return l[Math.random()*l.length|0]};const dress=r('Jurk'),top=r('Bovenstuk'),bot=r('Onderstuk');
   const useDress=dress&&(!(top&&bot)||Math.random()<.35);W.layers=[];[...(useDress?[dress]:[top,bot]),r('Schoenen'),Math.random()<.5&&r('Tas'),Math.random()<.3&&r('Jas')].filter(Boolean).forEach(addLayer);W.sel=-1}
-function vMaken(){if(W.photo===undefined)W.photo=S.me;if(!S.items.length)return[h('div',{className:'empty'},h('h2',{},'Eerst kleding nodig'),h('p',{},'Voeg een paar kledingstukken toe, daarna maak je hier setjes.'),addBtn())];
+function vMaken(){W.layers=W.layers.filter(l=>S.items.some(i=>i.id===l.item));if(W.photo===undefined)W.photo=S.me;if(!S.items.length)return[h('div',{className:'empty'},h('h2',{},'Eerst kleding nodig'),h('p',{},'Voeg een paar kledingstukken toe, daarna maak je hier setjes.'),addBtn())];
   const stage=h('div',{className:'stage'}),size=h('input',{type:'range',min:8,max:130,'aria-label':'Grootte'}),rot=h('input',{type:'range',min:-180,max:180,'aria-label':'Draaien'}),bar=h('div',{className:'bar'}),tools=h('div',{className:'tools'},h('span',{},'Grootte'),size,h('span',{},'Draai'),rot);let els=[];
   const place=i=>{const l=W.layers[i],e=els[i];Object.assign(e.style,{left:l.x*100+'%',top:l.y*100+'%',width:l.w*100+'%',transform:`translate(-50%,-50%) rotate(${l.r}deg)`})};
   const sync=()=>{const l=W.layers[W.sel];els.forEach((e,i)=>e.classList.toggle('sel',i===W.sel));size.disabled=rot.disabled=!l;if(l){size.value=l.w*100;rot.value=l.r}bar.querySelectorAll('[data-l]').forEach(b=>b.disabled=!l)};
@@ -147,19 +148,19 @@ async function shareFile(f,text){if(navigator.canShare&&navigator.canShare({file
 /* ---------- eigen foto en reservekopie ---------- */
 function openMe(){const g=h('div',{className:'grid',style:'grid-template-columns:repeat(3,1fr)'},S.photos.map(p=>h('div',{},h('button',{className:'set',style:p.id===S.me?'outline:3px solid var(--plum)':'','aria-label':'Kies deze foto',onclick:guard(async()=>{await setMeta('me',p.id);W.photo=p.id;openMe();show()})},h('img',{src:url(p.img),alt:''})),
    h('button',{className:'ghost danger',onclick:guard(async()=>{if(!confirm('Deze foto verwijderen? Bewaarde setjes houden hun plaatje.'))return;await remove('photos',p.id);if(S.me===p.id)await setMeta('me',S.photos[0]?.id||null);if(W.photo===p.id)W.photo=S.me;openMe();show()})},'Verwijder'))));
-  sheet(h('h2',{},'Mijn foto'),h('p',{className:'mute'},'Kies een foto van top tot teen, recht van voren. De foto blijft op dit toestel.'),g,
+  sheet(h('h2',{},'Mijn foto'),h('p',{className:'mute'},'Kies een foto van top tot teen, recht van voren. '+(CLOUD?'Iedereen met een account voor deze kast kan de foto zien.':'De foto blijft op dit toestel.')),g,
    h('button',{className:'primary',onclick:()=>pick(guard(async f=>{let c;try{c=await fileCanvas(f[0],1400)}catch{toast('Deze foto kan niet worden geopend.');return}const p={id:uid(),at:Date.now(),img:await toBlob(c)};await save('photos',p);await setMeta('me',p.id);W.photo=p.id;openMe();show()}))},'Foto toevoegen'),
-   h('h2',{style:'margin-top:28px'},'Kast in een bestand'),h('p',{className:'mute'},'Alles staat alleen op dit toestel. Bewaar af en toe een kopie, of geef de kast door aan een andere telefoon. Het bestand bevat ook de eigen foto\'s.'),
-   h('div',{className:'row'},h('button',{onclick:guard(doExport)},'Kopie maken'),h('button',{onclick:doImport},'Kast openen uit bestand')),h('div',{className:'row between',style:'margin-top:20px'},h('span'),h('button',{onclick:shut},'Sluiten')))}
+   h('h2',{style:'margin-top:28px'},'Kast in een bestand'),h('p',{className:'mute'},(CLOUD?'':'Alles staat alleen op dit toestel. ')+'Bewaar af en toe een kopie, of geef de kast door aan een andere telefoon. Het bestand bevat ook de eigen foto\'s.'),
+   h('div',{className:'row'},h('button',{onclick:guard(doExport)},'Kopie maken'),h('button',{onclick:doImport},'Kast openen uit bestand')),accountBox(),h('div',{className:'row between',style:'margin-top:20px'},h('span'),h('button',{onclick:shut},'Sluiten')))}
 const b64=b=>new Promise((ok,no)=>{const r=new FileReader;r.onload=()=>ok(r.result);r.onerror=()=>no(r.error);r.readAsDataURL(b)});
 function unb64(s){const m=/^data:(image\/(?:png|jpeg|webp));base64,(.*)$/.exec(s);if(!m)throw new Error('beeld');const b=atob(m[2]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new Blob([u],{type:m[1]})}
 // één regel per onderdeel, zodat ook een grote kast in het geheugen past
 async function doExport(){toast('Kopie wordt gemaakt');const parts=[JSON.stringify({kledingkast:1,cats:S.cats,me:S.me})+'\n'];
-  for(const s of['items','photos','sets'])for(const v of S[s]){const k=s==='sets'?'thumb':'img';parts.push(new Blob([JSON.stringify({s,v:{...v,[k]:await b64(v[k])}})+'\n']))}
+  for(const s of['items','photos','sets'])for(const v of S[s]){const k=s==='sets'?'thumb':'img';parts.push(new Blob([JSON.stringify({s,v:{...strip(v),[k]:await b64(v[k])}})+'\n']))}
   const f=new File(parts,`kledingkast-${new Date().toISOString().slice(0,10)}.txt`,{type:'text/plain'});
   sheet(h('h2',{},'De kopie is klaar'),h('p',{},`${S.items.length} kledingstukken en ${S.sets.length} setjes, ${(f.size/1e6).toFixed(1)} MB.`),h('div',{className:'row'},h('button',{className:'primary',onclick:()=>shareFile(f)},'Bewaren of versturen'),h('button',{onclick:shut},'Sluiten')))}
 function doImport(){pick(guard(async([f])=>{toast('Kast wordt geopend');const rd=f.stream().getReader(),dec=new TextDecoder;let buf='',head=null,n=0;
-  const line=async t=>{if(!t)return;const o=JSON.parse(t);if(!head){if(o.kledingkast!==1)throw new Error('formaat');head=o;return}if(!['items','photos','sets'].includes(o.s))return;const k=o.s==='sets'?'thumb':'img';o.v[k]=unb64(o.v[k]);if(o.s==='items'){if(!TYPES.includes(o.v.type))o.v.type='Accessoire';if(!/^https?:\/\//i.test(o.v.link||''))o.v.link='';n++}await save(o.s,o.v)};
+  const line=async t=>{if(!t)return;const o=JSON.parse(t);if(!head){if(o.kledingkast!==1)throw new Error('formaat');head=o;return}if(!['items','photos','sets'].includes(o.s))return;const k=o.s==='sets'?'thumb':'img';o.v=strip(o.v);o.v[k]=unb64(o.v[k]);delete S.del[o.v.id];if(o.s==='items'){if(!TYPES.includes(o.v.type))o.v.type='Accessoire';if(!/^https?:\/\//i.test(o.v.link||''))o.v.link='';n++}await save(o.s,o.v)};
   try{for(;;){const{done,value}=await rd.read();buf+=done?dec.decode():dec.decode(value,{stream:true});const l=buf.split('\n');buf=l.pop();for(const x of l)await line(x);if(done){await line(buf);break}}if(!head)throw new Error('leeg')}
   catch(e){if(e.name==='QuotaExceededError')throw e;console.error(e);show();toast(n?`Het bestand is beschadigd. ${n} kledingstukken zijn wel geopend.`:'Dit is geen kledingkastbestand.');return}
   await setMeta('cats',[...new Set([...S.cats,...head.cats])]);if(!S.me&&head.me)await setMeta('me',head.me);reset();shut();show('kast');toast(`${n} kledingstukken geopend`)}),{accept:'.txt,text/plain'})}
@@ -167,5 +168,5 @@ function doImport(){pick(guard(async([f])=>{toast('Kast wordt geopend');const rd
 const V={kast:vKast,maken:vMaken,setjes:vSetjes},T={kast:'Kledingkast',maken:'Setje maken',setjes:'Setjes'};
 function show(t=tab){const same=t===tab;tab=t;$('#title').textContent=T[t];$('#main').replaceChildren(...V[t]().flat().filter(Boolean));document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(!same)scrollTo(0,0)}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.tab));$('#btnMe').onclick=openMe;
-(async()=>{try{db=await openDb();await load();navigator.storage?.persist?.()}catch(e){console.error(e);db=null;toast('Dit is een voorbeeld: hier wordt niets bewaard.')}show();
+(async()=>{try{db=await openDb();await load();navigator.storage?.persist?.()}catch(e){console.error(e);db=null;toast('Dit is een voorbeeld: hier wordt niets bewaard.')}if(CLOUD&&!sess)loginScreen();else{show();sync()}
   if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})})();
