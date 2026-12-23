@@ -40,7 +40,7 @@ async function pull(){let rows=[];const since=S.since?new Date(Date.parse(S.sinc
   for(let o=0;;o+=500){const l=await(await api(`/rest/v1/things?select=*&updated_at=gt.${encodeURIComponent(since)}&order=updated_at,id&limit=500&offset=${o}`)).json();rows.push(...l);if(l.length<500)break}
   let changed=false,missed=false;const last=rows.at(-1)?.updated_at,rank={photos:0,items:1,sets:2,meta:3};rows.sort((a,b)=>rank[a.s]-rank[b.s]);
   const todo=rows.filter(r=>r.s==='items'&&!r.deleted).length;let got=0;if(todo)onPull?.(0,todo);
-  for(const r of rows){if(r.s==='items'&&!r.deleted)onPull?.(++got,todo);if(r.s==='meta'){const id=r.id.slice(5);if(!['cats','me'].includes(id)||S.metaDirty.has(id)||JSON.stringify(S[id])===JSON.stringify(r.data.v))continue;S[id]=r.data.v;await put('meta',{id,v:S[id]});if(id==='me'&&!W.layers.length)W.photo=S.me;changed=true;continue}
+  for(const r of rows){if(r.s==='items'&&!r.deleted)onPull?.(++got,todo);if(r.s==='meta'){const id=r.id.slice(5);if(!['cats','me','stijl'].includes(id)||S.metaDirty.has(id)||JSON.stringify(S[id])===JSON.stringify(r.data.v))continue;S[id]=r.data.v;await put('meta',{id,v:S[id]});if(id==='me'&&!W.layers.length)W.photo=S.me;changed=true;continue}
     if(!['items','sets','photos'].includes(r.s)||S.del[r.id])continue;const cur=()=>S[r.s].find(x=>x.id===r.id);let c=cur();if(c?._d)continue;
     if(r.deleted){if(c){await del(r.s,r.id);S[r.s]=S[r.s].filter(x=>x.id!==r.id);changed=true}continue}
     if(c&&c._u===r.updated_at)continue;const k=imgKey(r.s),{path,...data}=r.data;let b=c&&c._p===path?c[k]:null;
@@ -51,7 +51,7 @@ async function pull(){let rows=[];const since=S.since?new Date(Date.parse(S.sinc
   if(last&&!missed){S.since=last;await put('meta',{id:'since',v:last})}
   if(changed){for(const s of['items','sets','photos'])S[s].sort((a,b)=>b.at-a.at);refresh()}}
 /* Teken opnieuw, maar gooi niets onder haar vingers weg terwijl ze een setje maakt. */
-function refresh(){const n=W.layers.length;W.layers=W.layers.filter(l=>S.items.some(i=>i.id===l.item));if(W.layers.length!==n)W.sel=-1;if(tab!=='maken'||W.layers.length!==n||!W.layers.length)show()}
+function refresh(){const n=W.layers.length;W.layers=W.layers.filter(l=>S.items.some(i=>i.id===l.item));if(W.layers.length!==n)W.sel=-1;if(tab==='advies'&&(A.busy||document.activeElement?.id==='vraag'))return;if(tab!=='maken'||W.layers.length!==n||!W.layers.length)show()}
 function sync(){if(!CLOUD||!sess)return Promise.resolve();if(syncing){syncAgain=true;return syncing}
   return syncing=(async()=>{try{do{syncAgain=false;await push();await pull()}while(syncAgain);syncErr=''}
     catch(e){console.warn(e);if(e instanceof LoginError){setSess(null);loginScreen('Log opnieuw in om verder te gaan.')}else if(e.status===403){syncErr='Dit account heeft geen toegang tot de kast.';toast(syncErr)}
@@ -59,10 +59,10 @@ function sync(){if(!CLOUD||!sess)return Promise.resolve();if(syncing){syncAgain=
     finally{syncing=null}})()}
 if(CLOUD){addEventListener('online',()=>sync());document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})}
 
-const chrome=on=>{$('nav').hidden=!on;$('#btnMe').hidden=!on;document.body.classList.toggle('locked',!on);$('.shut')?.remove();if(!on)document.body.prepend(h('div',{className:'shut'},h('div',{className:'door l'},h('i'),h('i'),h('b')),h('div',{className:'door r'},h('i'),h('i'),h('b'))))};
+const chrome=on=>{$('nav').hidden=!on;$('#btnMe').hidden=!on;aiTab();document.body.classList.toggle('locked',!on);$('.shut')?.remove();if(!on)document.body.prepend(h('div',{className:'shut'},h('div',{className:'door l'},h('i'),h('i'),h('b')),h('div',{className:'door r'},h('i'),h('i'),h('b'))))};
 function loginScreen(msg){if(dlg.open)shut();chrome(false);$('#title').textContent='Kledingkast';$('#sub').textContent='';
   const mail=h('input',{type:'email',autocomplete:'username',required:true,value:''}),pw=h('input',{type:'password',autocomplete:'current-password',required:true}),err=h('p',{role:'alert',className:'danger'},msg||''),btn=h('button',{type:'submit',className:'primary wide'},'Inloggen');
-  $('#main').replaceChildren(h('form',{className:'empty',onsubmit:async e=>{e.preventDefault();btn.disabled=true;err.textContent='';try{keep(await auth('token?grant_type=password',{email:mail.value.trim(),password:pw.value}));await openCloset(()=>{chrome(true);show('kast');return sync()})}
+  $('#main').replaceChildren(h('form',{className:'empty',onsubmit:async e=>{e.preventDefault();btn.disabled=true;err.textContent='';try{keep(await auth('token?grant_type=password',{email:mail.value.trim(),password:pw.value}));await openCloset(()=>{chrome(true);show('kast');aiCheck();return sync()})}
     catch(x){console.warn(x);err.textContent=x instanceof LoginError?'E-mailadres of wachtwoord klopt niet.':x instanceof TypeError?'Geen verbinding. Controleer je internet.':'Inloggen lukt nu niet. Probeer het later opnieuw.'}finally{btn.disabled=false}}},
     ico('hanger'),h('h2',{},'Welkom bij je kledingkast'),h('label',{className:'f'},'E-mailadres',mail),h('label',{className:'f'},'Wachtwoord',pw),err,btn))}
 async function logout(){await sync();const n=pending();if(!sess)return;if(!confirm(n?`${n} wijziging(en) staan nog niet online en gaan verloren. Toch uitloggen?`:'Uitloggen? De kast blijft online bewaard en verdwijnt van dit toestel.'))return;
